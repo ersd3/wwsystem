@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from lager import categories, dialogs, labels, parts
+from lager import categories, dialogs, labels, llm, lmstudio, parts, websearch
 from lager.server.app import create_app
 
 # Absender der Anfragen: der PC, auf dem der Server läuft, und ein anderes Gerät im WLAN.
@@ -39,6 +39,30 @@ def netz(monkeypatch):
     monkeypatch.setattr(labels, "local_hostname", lambda: "TestPC")
     monkeypatch.setattr(labels, "lan_ipv4", lambda: TEST_IP)
     monkeypatch.setattr(labels, "resolve_ipv4", lambda host: list(TEST_NAMES.get(host.lower(), [])))
+
+
+@pytest.fixture(autouse=True)
+def kein_sprachmodell(monkeypatch):
+    """Kein Test spricht mit einem echten Sprachmodell, startet lms oder geht ins Internet.
+
+    Wer eine Antwort braucht, ersetzt llm._post, lmstudio._run oder websearch._open im Test
+    durch eine Attrappe (Beispiele in test_assist.py und test_research.py).
+    """
+
+    def blocked(*args, **kwargs):
+        raise AssertionError("Dieser Test würde ein echtes Sprachmodell fragen.")
+
+    def no_program(*args, **kwargs):
+        raise AssertionError("Dieser Test würde lms oder nvidia-smi starten.")
+
+    def no_internet(*args, **kwargs):
+        raise AssertionError("Dieser Test würde im Internet suchen oder eine Seite laden.")
+
+    monkeypatch.setattr(llm, "_post", blocked)
+    # LM Studio gilt in Tests als nicht vorhanden; wer es braucht, ersetzt beides im Test.
+    monkeypatch.setattr(lmstudio, "lms_path", lambda cfg=None: None)
+    monkeypatch.setattr(lmstudio, "_run", no_program)
+    monkeypatch.setattr(websearch, "_open", no_internet)
 
 
 @pytest.fixture(autouse=True)

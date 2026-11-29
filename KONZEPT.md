@@ -1,6 +1,6 @@
 # Konzept — Bauteile-Lagersystem ("Lager")
 
-Stand: 2026-11-27 · Version 0.8.0 · Status: Phase 0.1, 0.2, 1, 2 und 3a (QR-Etiketten) umgesetzt, dazu Verwalten mit Papierkorb und das Grundgerüst „Vorschlag“ für Automatisch ergänzen; von Lukas am Handy geprüft (Seiten, PDF öffnen, QR-Code lesen) und am PC (Umbenennen, Löschen) · Als Nächstes: Automatisch ergänzen, Schritt 2 oder 3 (§6d; Mouser-Schlüssel wartet auf Freigabe) · Stand je Phase: §10
+Stand: 2026-11-27 · Version 0.9.0 · Status: Phase 0.1, 0.2, 1, 2 und 3a (QR-Etiketten) umgesetzt, dazu Verwalten mit Papierkorb und für Automatisch ergänzen das Grundgerüst „Vorschlag“ (im Hintergrund) und die Hinweise der KI; von Lukas am Handy geprüft (Seiten, PDF öffnen, QR-Code lesen) und am PC (Umbenennen, Löschen) · Als Nächstes: SearXNG in Betrieb nehmen, dann Recherche mit echten Treffern prüfen (§6d) · Stand je Phase: §10
 
 ## 1. Ziel
 
@@ -296,10 +296,14 @@ normale Kamera-App des Handys öffnet sie; eine eigene App ist nicht nötig (D8)
   Rechnen in Millimetern). Das Druckbild ist HTML mit festen mm-Maßen; ein PDF wird nicht
   erzeugt, der Browser kann aber als PDF drucken.
 
-## 6d. Automatisch ergänzen (D25; Schritt 1 umgesetzt in 0.8.0)
+## 6d. Automatisch ergänzen (D25; Schritte 1, 3 und 5 umgesetzt in 0.8.0 und 0.9.0)
 
 Von Lukas am 2026-11-26 bestätigter Plan. Umgesetzt sind der Probelauf (Schritt 0, Ergebnisse
-unten) und das Grundgerüst „Vorschlag“ (Schritt 1, siehe „Stand“). Gesucht wird noch nichts.
+unten), das Grundgerüst „Vorschlag“ (Schritt 1), die Hinweise der KI (Schritt 3) mit
+Modellauswahl, und eine erste Fassung der Recherche im Netz über SearXNG (Schritt 5), siehe
+„Stand“. Eine Händler-Schnittstelle ist noch nicht angebunden: Lukas hat Schritt 2 (Mouser) am
+2026-11-27 zurückgestellt, weil der Schlüssel nicht freigegeben ist; er möchte sich nicht auf
+einen Händler verlassen. DigiKey kommt später (Lukas bekommt gerade keinen Schlüssel).
 
 **Ziel.** Beim Anlegen eines Bauteils gibt Lukas einen Namen, ein Foto oder einen Screenshot
 (z. B. einer Shop-Seite) ein und wählt „Automatisch ergänzen“. Das Programm sucht Datenblatt,
@@ -318,7 +322,7 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
    genannte Textstelle in der geladenen Quelle wirklich vorkommt. Sonst erscheint er nur als
    Hinweis. So gilt „Nichts erfinden“ auch für die KI.
 5. **Lokal.** Das Modell läuft über LM Studio auf Lukas' PC (zuerst Muse Glimmer). Aus dem Haus
-   gehen nur Suchbegriffe an Mouser und Suchanfragen ans Web.
+   gehen nur Suchbegriffe an Händler-Schnittstellen und Suchanfragen ans Web.
 6. **Nichts in fremden Namen.** Shop-Seiten (Amazon, AliExpress) werden nicht automatisch
    abgerufen; sie sperren das. Eingabe ist ein Screenshot oder der kopierte Text. Formulare mit
    Lukas' Daten (Modell-Anfrage bei SamacSys) schickt Lukas selbst ab.
@@ -340,10 +344,13 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
    lokalen Modelle (`tools/probelauf.py`). Modelle getestet; Mouser wartet auf den Schlüssel.
 1. Grundgerüst „Vorschlag“: Entwürfe, Seite „Vorschlag prüfen“, Speichern. Eingabe: Name.
    **Umgesetzt in 0.8.0**, siehe „Stand“.
-2. Mouser anbinden: Suche, Auswahlliste, Datenblatt laden, Kennwerte.
-3. Suchbegriffe durch die KI (Stufe 2).
+2. Händler anbinden (zuerst Mouser geplant, jetzt mehrere Quellen, siehe „Datenquellen“):
+   Suche, Auswahlliste, Datenblatt laden, Kennwerte. **Zurückgestellt** bis zu den Schlüsseln.
+3. Suchbegriffe durch die KI (Stufe 2). **Umgesetzt in 0.9.0**, siehe „Stand“.
 4. KiCad und 3D (Stufe 4).
-5. KI-Recherche für die Lücken mit Belegprüfung und Fortschrittsseite (Stufe 5).
+5. KI-Recherche für die Lücken mit Belegprüfung und Fortschrittsseite (Stufe 5). **Erste
+   Fassung in 0.9.0** (SearXNG, Datenblatt laden, Hersteller und Beschreibung mit Beleg,
+   Fortschritt und Abbrechen); PDF-Text wird noch nicht gelesen, siehe „Stand“.
 6. Foto und Screenshot als Eingabe; am Handy über die Kamera (Dateifeld, geht ohne HTTPS),
    dazu der Barcode auf der Händlertüte.
 7. MCP-Server (bisher Phase 4), damit LM Studio Bionic und spätere Assistenten dieselben
@@ -396,6 +403,24 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
       value: ''
       source: {}                 # leerer Wert: keine Herkunft
   files: []                      # [{path, source}] für Dateien im Ordner des Vorschlags
+  ai:                            # Hinweise der KI ohne Beleg (ab 0.9.0, D30); füllen keine Felder
+    model: meta/muse-glimmer
+    search_terms: [IRLZ44N, IRLZ44 TO-220]
+    kind: part                   # part | module | generic
+    main_chips: []
+    manufacturer: International Rectifier
+    package: TO-220
+    description: N-Kanal-MOSFET
+    confidence: high             # high | medium | low (Selbsteinschätzung)
+    note: ''                     # z. B. „Die KI ist nicht eingerichtet …“
+  research:                      # Recherche im Netz (ab 0.9.0, D32)
+    queries: [IRLZ44N datasheet, irlz44 mosfet to220]
+    hits: [{url: …, title: …}]   # Suchtreffer von SearXNG
+    datasheet: {url: …, file: irlz44npbf.pdf}   # geladenes PDF im Ordner des Vorschlags
+    read: [{url: …, title: …, accepted: [manufacturer]}]
+    rejected: [{field: name, value: …, url: …, reason: Textstelle steht nicht auf der Seite}]
+    note: ''
+  log: [{at: …, text: Lade Muse Glimmer (65 % auf der Grafikkarte) …}]   # Fortschritt
   ```
 
   Menge und Lagerfach stehen bewusst nicht darin: Die trägt nur Lukas ein. Beim Lesen wird
@@ -404,16 +429,112 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
   `GET/POST /api/v1/drafts`, `GET/DELETE /api/v1/drafts/{id}`. Speichern gibt es nur auf der
   Seite und in der CLI, bewusst nicht über die API (Grundsatz 1, D26).
 - **Offen für Schritt 2:** ob die Herkunft beim gespeicherten Bauteil erhalten bleibt (z. B.
-  Datenblatt-Link und Mouser-Nummer in der `part.yaml`). Heute verschwindet `draft.yaml` beim
+  Datenblatt-Link und Händler-Nummer in der `part.yaml`). Heute verschwindet `draft.yaml` beim
   Speichern.
 
-**Einstellungen** in der lokalen `config.yaml` (Vorlage: `config.example.yaml`):
-`mouser.api_key` (nie in Git), `llm.base_url` (LM Studio, bei Lukas Port 1235), `llm.model`.
+**Stand: Hinweise der KI (Schritt 3, 0.9.0, D30)**
 
-**Später zu entscheiden:** woher die Websuche für Stufe 5 kommt (eigene Suchmaschine SearXNG
-oder eine Such-Schnittstelle mit Schlüssel); ob KiCad-Dateien von LCSC (`easyeda2kicad`)
-genutzt werden (nur privat); welches Modell (Empfehlung nach dem Probelauf: Muse Glimmer,
-Denkstufe „niedrig“, siehe unten).
+- **Was passiert:** Nach Stufe 1 fragt der Arbeiter das Sprachmodell in LM Studio
+  (`assist.py`, Prompt und Schema aus dem Probelauf). Es bildet Suchbegriffe und ordnet ein:
+  Händlerteil, Modul/No-Name oder Standardbauteil, dazu Chips darauf, vermuteter Hersteller,
+  Gehäuse, Beschreibung und seine Selbsteinschätzung. Platzhalter wie „unbekannt“ werden leer.
+- **Nur Hinweise, keine Werte:** Die Antwort steht in `draft.yaml` im Abschnitt `ai` und auf
+  der Seite „Vorschlag prüfen“ im gestrichelten Kasten „Hinweise der KI“, ausdrücklich ohne
+  Beleg. Die Felder bleiben leer. Ein Knopf übernimmt einen Suchbegriff als Bezeichnung oder
+  Beschreibung bzw. Hersteller in das Feld; das ist dann Lukas' Entscheidung (Grundsätze 3, 4).
+- **Ohne KI:** Ist `llm` in der `config.yaml` nicht eingerichtet, steht dort nur ein Hinweis;
+  der Vorschlag ist trotzdem fertig. Ist LM Studio nicht erreichbar, bekommt der Vorschlag den
+  Stand „Fehler beim Vorbereiten“ mit dem Grund; er lässt sich von Hand ergänzen oder mit
+  „Erneut vorbereiten“ (Seite) bzw. `lager draft prepare <ID>` (CLI) noch einmal vorbereiten.
+- **Echter Lauf am 2026-11-27** (Wegwerf-Lager, `tools/demo_server.py --ki`, Lukas' PC, auf
+  dem andere Programme schon 2,3 GB Grafikspeicher belegten), je Bauteil:
+
+  | Modell, Ladeweise | Zeit je Bauteil | Tokens/s |
+  |---|---|---|
+  | Muse Glimmer, 75 % auf der Grafikkarte | 71–80 s | 3,4 |
+  | Muse Glimmer, 60 % auf der Grafikkarte | 37–39 s | 8,5 |
+  | Gemma 4 12B, ganz auf der Grafikkarte | 13–14 s | 77 |
+
+  Mit 75 % passte Muse Glimmer neben den anderen Programmen nicht mehr in den Grafikspeicher
+  und wich in langsamen Speicher aus; mit 60 % war es doppelt so schnell. Die Antworten
+  entsprachen dem Probelauf (z. B. `irlz44 mosfet to220` → IRLZ44N, Händlerteil, TO-220;
+  `HW-130 Motor Shield aliexpress` → Modul, ohne Chip). Die Denkstufe „low“ kommt an: 276 statt
+  971 Tokens für dieselbe Frage.
+
+**Stand: Modellauswahl und Grafikspeicher (0.9.0, D31, Wunsch von Lukas vom 2026-11-27)**
+
+- **Ein Modell für alle:** Seite „KI und Websuche“ (`/einstellungen/ki`, Link im Fußbereich)
+  bzw. `lager ai use <Modell>`. Die Wahl steht in `config.yaml` (`llm.model`, nur diese Zeile
+  wird ersetzt) und gilt im laufenden Server sofort, auch vom Handy aus (mit Schreibrecht).
+  Standard ist Muse Glimmer. Die Seite listet die Modelle aus LM Studio (`lms ls`) mit Größe,
+  ob geladen, und mit welchem Anteil sie jetzt auf die Grafikkarte kämen. Denkstufe ebenfalls
+  dort (niedrig empfohlen).
+- **Der Server lädt selbst** (`lmstudio.py`, nur bei LM Studio auf diesem Rechner und mit
+  `lms`): Vor dem ersten KI-Schritt eines Vorschlags prüft er, ob das Modell geladen ist; sonst
+  startet er den Server von LM Studio und lädt es mit `--gpu <Anteil>` und 30 Minuten TTL. Der
+  Anteil folgt aus dem freien Grafikspeicher (nvidia-smi) minus 2,5 GB Reserve; passt das
+  Modell ganz, „max“; in 5-%-Schritten abgerundet; unter 10 % nur Arbeitsspeicher. Beim
+  Wechsel entlädt er das bisherige Modell. Der Schritt steht im Fortschritt („Lade Muse Glimmer
+  (65 % auf der Grafikkarte) …“). `llm.manage: false` schaltet das ab.
+- **Echter Lauf am 2026-11-27:** Muse Glimmer selbst geladen mit 65 % (2,1 GB schon von
+  anderen belegt), Vorschlag samt Laden nach 40 s fertig, KI-Schritt 26 s. Nach dem Wechsel
+  auf Gemma auf der Seite: Muse entladen, Gemma „ganz auf der Grafikkarte“ geladen, Vorschlag
+  samt Laden nach 20 s, KI-Schritt 12 s.
+
+**Stand: Recherche im Netz (Schritt 5, erste Fassung, 0.9.0, D32)**
+
+- **Websuche:** eigene SearXNG (Wunsch von Lukas), Adresse auf der Seite „KI und Websuche“
+  bzw. `lager ai searxng <Adresse>` (`websearch.searxng_url`). Die Seite prüft, ob sie sucht.
+  **Noch nicht in Betrieb:** Auf Lukas' PC gibt es weder Docker noch WSL; SearXNG läuft unter
+  Windows nicht offiziell (siehe „Später zu entscheiden“).
+- **Ablauf je Vorschlag** (`research.py`, nach den Hinweisen der KI): bis zu drei Suchanfragen
+  („<Suchbegriff> datasheet“, die Eingabe, bei Modulen der Hauptchip); die KI wählt aus der
+  nummerierten Trefferliste das Datenblatt und bis zu drei Seiten (nur Nummern, keine
+  Adressen); das PDF kommt in den Ordner des Vorschlags (Herkunft: Link) und beim Speichern
+  ins Bauteil; die KI liest die Seiten und nennt je Feld Wert und wörtliche Textstelle.
+- **Belegprüfung ohne KI:** übernommen nur, wenn die Textstelle auf der geladenen Seite steht
+  und der Wert in der Textstelle (Groß/Klein, Leerzeichen, Striche und Anführungszeichen
+  angeglichen) und die KI die Seite dem Bauteil zuordnet. Sonst „nicht übernommen“ mit Grund.
+  Felder mit Wert bleiben unangetastet. Gefüllt werden bisher Hersteller und Beschreibung.
+- **Sicherheit:** Seiten nur über http(s) und nie von Adressen im eigenen Netz, auch nicht nach
+  Weiterleitung (ein Suchtreffer soll den Server nicht ins Heimnetz schicken); Größengrenzen
+  3 MB (Seite) und 30 MB (PDF); Links auf der Seite nur http(s).
+- **Fortschritt und Abbrechen:** Jede Stufe meldet ihre Schritte; die wartende Seite zeigt die
+  letzten acht. „Vorbereiten abbrechen“ (Seite) bzw. `lager draft cancel` hört nach dem
+  laufenden Schritt auf; danach lässt sich der Vorschlag von Hand ergänzen.
+- **Grenzen der ersten Fassung:** PDF-Text wird nicht gelesen (es gibt im Projekt keinen
+  PDF-Leser); Werte kommen nur aus Webseiten. Viele Händlerseiten sperren automatische
+  Abrufe; dann bleibt es beim Datenblatt.
+
+**Datenquellen (Recherche vom 2026-11-27, Wunsch von Lukas: nicht nur ein Händler)**
+
+| Quelle | Zugang | Eignung |
+|---|---|---|
+| Mouser Search API | kostenloser Schlüssel, 30 Aufrufe/min | Schlüssel beantragt, noch nicht freigegeben |
+| DigiKey Product Information API v4 | kostenlos auf developer.digikey.com, OAuth2 (Client-ID und -Secret), Grenzen je Minute und Tag | sehr gute Kennwerte und Datenblatt-Links; erste Wahl neben Mouser |
+| TME API (Polen, EU) | kostenlose Anmeldung auf developers.tme.eu, Token, Testumgebung | Suche, technische Parameter, Datenblätter; Händler in der EU |
+| Farnell/element14 Product Search API | kostenloser Schlüssel über partner.element14.com | Suche und Datenblatt-Links; Grenzen erst nach Anmeldung sichtbar |
+| Nexar/Octopart | kostenlose Stufe nur einmalig ca. 100–1000 Teile | für ein Lager auf Dauer zu knapp |
+| LCSC/JLCPCB | keine offizielle Such-Schnittstelle | später für KiCad-Dateien (`easyeda2kicad`, nur privat) |
+| Websuche für Stufe 5 | SearXNG auf eigenem Rechner (ohne Schlüssel) oder Brave Search API (5 $ Guthaben im Monat, Kreditkarte nötig) | **SearXNG gewählt** (Lukas, 2026-11-27); nötig für No-Name-Teile |
+
+Vorschlag: Schlüssel bei DigiKey und TME beantragen (beide kostenlos), Mouser bleibt dabei,
+wenn er freigegeben wird. Jede Quelle wird eine eigene Stufe mit eigener Herkunft („von
+DigiKey“); was keine Quelle kennt, recherchiert Stufe 5. Grenzen und Bedingungen stehen erst
+nach der Anmeldung verbindlich fest und sind vor dem Anbinden zu prüfen. DigiKey: später,
+Lukas bekommt gerade keinen Schlüssel (2026-11-27).
+
+**Einstellungen** in der lokalen `config.yaml` (Vorlage: `config.example.yaml`):
+`mouser.api_key` (nie in Git), `llm.base_url` (LM Studio, bei Lukas Port 1235), `llm.model`
+(Standard Muse Glimmer), `llm.reasoning_effort` (Standard `low`), `llm.timeout` (600 s),
+`llm.manage` (Server lädt Modelle selbst, Standard ja), `llm.gpu_reserve_gb` (2,5),
+`llm.lms_path` (falls `lms` woanders liegt), `websearch.searxng_url`.
+
+**Später zu entscheiden:** wie SearXNG laufen soll (WSL mit Docker auf diesem PC, der spätere
+Linux-Rechner, oder ein Versuch ohne Docker unter Windows, der offiziell nicht unterstützt
+ist); ob ein PDF-Leser dazukommt (z. B. das Paket `pypdf`), damit Werte auch aus Datenblättern
+belegt werden können; welche Händler-Schlüssel Lukas beantragt; ob KiCad-Dateien von LCSC
+(`easyeda2kicad`) genutzt werden (nur privat).
 
 **Bewusst nicht:** Meta Muse (Cloud-Agent): in der EU nicht verfügbar, läuft in Metas
 Rechenzentrum und erreicht das Heimnetz nicht. LM Studio Bionic ist als Steuerpult am PC
@@ -687,7 +808,7 @@ beliebigen SQLite-Browser vollständig lesen und sinnvoll bearbeiten lassen.
 | 3a | QR-Etiketten: erzeugen, auf A4 drucken, mit dem Handy lesen; Adresse als Name statt IP | ✅ Seite `/etiketten`, QR-Code auf der Bauteilseite, `lager qr url`, `lager qr make` (§6c). Von Lukas geprüft (2026-11-13): Das Handy liest den Code und öffnet das Bauteil |
 | – | Verwalten (Wünsche aus dem ersten größeren Test, 2026-11-14) | ✅ Bezeichnungen mit Leerzeichen und Kleinbuchstaben, Unterkategorien, Umbenennen, Verschieben, Bauteile und Dateien löschen (Papierkorb), Hochladen gleich nach der Auswahl mit Fortschritt, Ordner-Auswahlfenster für den Lager-Ordner (§6b, §7) |
 | – | Rückmeldung zu 0.6.0 (2026-11-26) | ✅ Bauteilseite mit drei eigenen Knöpfen (Bearbeiten, Umbenennen, Löschen) und eigenen Seiten, Papierkorb als Seite mit Wiederherstellen, `config.yaml` nur noch lokal mit Vorlage `config.example.yaml` (0.7.0) |
-| A | Automatisch ergänzen: Vorschlag aus Mouser, KiCad-Bibliothek und lokaler KI-Recherche, Prüfseite, Foto als Eingabe (§6d) | in Arbeit: Schritt 0 Modelle getestet (2026-11-27), Mouser-Schlüssel noch nicht freigegeben; Schritt 1 Grundgerüst „Vorschlag“ ✅ (0.8.0) |
+| A | Automatisch ergänzen: Vorschlag aus Mouser, KiCad-Bibliothek und lokaler KI-Recherche, Prüfseite, Foto als Eingabe (§6d) | in Arbeit: Schritt 0 Modelle getestet (2026-11-27); Schritt 1 Grundgerüst „Vorschlag“ ✅ (0.8.0); Schritt 3 Hinweise der KI mit Modellauswahl ✅ (0.9.0); Schritt 5 Recherche über SearXNG, erste Fassung ✅ (0.9.0, SearXNG noch nicht in Betrieb); Schritt 2 Händler zurückgestellt (Mouser nicht freigegeben, DigiKey später) |
 | 3b | HTTPS mit Kamera-Scanner in der Seite und Startbildschirm (PWA) | offen |
 | 4 | MCP-Server für die Datenpflege durch lokale Agenten | geht in Schritt 7 von §6d auf |
 | 5 | Mengen ein- und ausbuchen mit Verlauf (`movements`) | offen |
@@ -756,3 +877,6 @@ Symbole erscheinen direkt in KiCad.
 | D27 | 2026-11-27 | Vorschläge werden im Hintergrund vorbereitet: Anlegen kehrt sofort zurück, ein Arbeiter-Thread im Server bearbeitet einen nach dem anderen (Stand queued/running/ready/failed in `draft.yaml`, Sperrdatei gegen doppelte Bearbeitung), die Liste auf `/neu` zeigt den Stand und lädt nach. Wunsch von Lukas, damit er viele Bauteile hintereinander eingeben kann (s. §6d) |
 | D28 | 2026-11-27 | `style.css` und `app.js` mit `Cache-Control: no-cache` und Inhaltskennung in der Adresse (`?v=…`); Symbole tragen Größe und Strich auch am SVG. Anlass: Lukas' Browser nutzte nach dem Update auf 0.7.0 die alte `style.css`, die neuen Knöpfe sahen kaputt aus |
 | D29 | 2026-11-27 | Nach dem Anlegen eines Bauteils (von Hand oder aus einem Vorschlag) und nach dem Wiederherstellen eines ganzen Bauteils aus dem Papierkorb geht es auf die Startseite, mit Meldung und Link „Zum Bauteil“. Eine wiederhergestellte Datei zeigt weiter die Seite ihres Bauteils, ein Vorschlag seine Prüfseite. Wunsch von Lukas |
+| D30 | 2026-11-27 | Hinweise der KI (Schritt 3): Suchbegriffe und Einordnung vom lokalen Modell, gespeichert im Abschnitt `ai` von `draft.yaml`, angezeigt als Hinweis ohne Beleg; sie füllen keine Felder, Lukas übernimmt einzelne per Knopf. KI nicht eingerichtet = Hinweis, KI nicht erreichbar = Stand „Fehler“ mit „Erneut vorbereiten“. Anbindung nur mit der Standardbibliothek (`llm.py`), Denkstufe standardmäßig `low`. Mouser zurückgestellt; mehrere Händler als Quellen statt nur einer (Wunsch von Lukas, s. §6d „Datenquellen“) |
+| D31 | 2026-11-27 | Modellauswahl für alle auf der Seite „KI und Websuche“ (und `lager ai use`), Standard Muse Glimmer; gespeichert in `config.yaml`, gilt sofort. Der Server lädt das Modell selbst über `lms` und wählt den Anteil auf der Grafikkarte nach dem freien Speicher (Reserve 2,5 GB, sonst weicht ein zu großer Anteil in langsamen Speicher aus); beim Wechsel wird das alte Modell entladen. Wunsch von Lukas |
+| D32 | 2026-11-27 | Recherche im Netz über eine eigene SearXNG (Wunsch von Lukas): KI wählt nur Nummern aus der Trefferliste, Datenblatt als PDF in den Vorschlag, Werte nur mit Belegprüfung ohne KI, keine Abrufe ins eigene Netz, Fortschritt und Abbrechen. DigiKey später |

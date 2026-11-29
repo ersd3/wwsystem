@@ -24,20 +24,42 @@
         sobald er fertig ist. Du kannst sie auch verlassen: Fertige Vorschläge stehen unter
         <a href="/neu#vorschlaege">Neues Bauteil</a>.
       </p>
+      {% if entwurf.log %}
+      <ol class="log" aria-label="Bisherige Schritte">
+        {% for e in entwurf.log[-8:] %}<li>{{ e.text }}</li>{% endfor %}
+      </ol>
+      {% endif %}
     </div>
-    {% if not schreibschutz and entwurf.status == "queued" %}
+    {% if not schreibschutz %}
+    <form action="/vorschlag/{{ entwurf.id }}/abbrechen" method="post" class="discard">
+      <button type="submit" class="quiet">Vorbereiten abbrechen</button>
+      <p class="hint">
+        {% if entwurf.status == "running" %}Hört nach dem laufenden Schritt auf.{% endif %}
+        Danach lässt sich der Vorschlag von Hand ergänzen.
+      </p>
+    </form>
+    {% if entwurf.status == "queued" %}
     <form action="/vorschlag/{{ entwurf.id }}/verwerfen" method="post" class="discard">
       <button type="submit" class="quiet with-icon">{{ icons.trash() }}<span>Vorschlag verwerfen</span></button>
       <p class="hint">Er wandert in den Papierkorb des Lagers und lässt sich von dort zurückholen.</p>
     </form>
     {% endif %}
+    {% endif %}
     {% else %}
 
+    {% set ai = entwurf.ai %}
     {% if entwurf.status == "failed" %}
-    <p class="notice" role="alert">
-      Beim Vorbereiten ist ein Fehler aufgetreten: {{ entwurf.error }}.
-      Du kannst die Werte trotzdem von Hand ergänzen und das Bauteil anlegen.
-    </p>
+    <div class="notice" role="alert">
+      <p>
+        Beim Vorbereiten ist ein Fehler aufgetreten: {{ entwurf.error }}
+        Du kannst die Werte trotzdem von Hand ergänzen und das Bauteil anlegen.
+      </p>
+      {% if not schreibschutz and not ai %}
+      <form action="/vorschlag/{{ entwurf.id }}/erneut" method="post">
+        <button type="submit" class="quiet">Erneut vorbereiten</button>
+      </form>
+      {% endif %}
+    </div>
     {% endif %}
     <div class="confirm">
       <p>
@@ -45,10 +67,88 @@
         Unter einem vorgeschlagenen Wert steht, woher er kommt.
       </p>
       <p class="hint">
-        Das Programm sucht noch nicht selbst. Vorgeschlagen ist bisher nur die Bezeichnung aus
-        deiner Eingabe; Mouser und die KI-Recherche folgen in den nächsten Schritten.
+        Vorgeschlagen ist bisher die Bezeichnung aus deiner Eingabe. Die KI liefert Suchbegriffe
+        und eine Einordnung als Hinweise; die Suche bei Händlern und im Netz folgt.
       </p>
     </div>
+
+    {% if ai %}
+    <section class="ai" aria-labelledby="ki-titel">
+      <h2 id="ki-titel">Hinweise der KI</h2>
+      {% if ai.note %}
+      <p class="hint">{{ ai.note }}</p>
+      {% else %}
+      <p class="hint">
+        Ohne Beleg, die KI kann sich irren. Nichts davon steht schon in den Feldern.<span class="jsonly">
+        Ein Knopf übernimmt den Wert in das passende Feld.</span>
+      </p>
+      <dl class="ai-list">
+        {% if ai.search_terms %}
+        <dt>Suchbegriffe</dt>
+        <dd class="chips">
+          {% for t in ai.search_terms %}<button type="button" class="chip" data-fill="bezeichnung" data-value="{{ t }}" title="Als Bezeichnung übernehmen">{{ t }}</button>{% endfor %}
+        </dd>
+        {% endif %}
+        {% if ai.kind %}<dt>Einordnung</dt><dd>{{ ai_kind_label(ai.kind) }}</dd>{% endif %}
+        {% if ai.main_chips %}<dt>Chips darauf</dt><dd>{{ ai.main_chips | join(", ") }}</dd>{% endif %}
+        {% if ai.description %}
+        <dt>Beschreibung</dt>
+        <dd>{{ ai.description }} <button type="button" class="chip jsonly" data-fill="name" data-value="{{ ai.description }}">übernehmen</button></dd>
+        {% endif %}
+        {% if ai.manufacturer %}
+        <dt>Hersteller</dt>
+        <dd>{{ ai.manufacturer }} <button type="button" class="chip jsonly" data-fill="hersteller" data-value="{{ ai.manufacturer }}">übernehmen</button></dd>
+        {% endif %}
+        {% if ai.package %}<dt>Gehäuse</dt><dd>{{ ai.package }}</dd>{% endif %}
+        {% if ai.confidence %}<dt>Sicherheit der KI</dt><dd>{{ ai_confidence_label(ai.confidence) }}</dd>{% endif %}
+      </dl>
+      <p class="meta">{{ ai.model }}{% if ai.seconds %} · {{ ai.seconds | string | replace(".", ",") }} s{% endif %}</p>
+      {% endif %}
+      {% if not schreibschutz %}
+      <form action="/vorschlag/{{ entwurf.id }}/erneut" method="post">
+        <button type="submit" class="quiet">Erneut vorbereiten</button>
+      </form>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {% set rs = entwurf.research %}
+    {% if rs %}
+    <section class="ai" aria-labelledby="recherche-titel">
+      <h2 id="recherche-titel">Recherche im Netz</h2>
+      {% if rs.note %}<p class="hint">{{ rs.note }}</p>{% endif %}
+      {% if rs.queries %}
+      <p class="hint">Gesucht nach: {{ rs.queries | join(" · ") }}</p>
+      {% endif %}
+      {% if rs.hits %}
+      <p>
+        {% if rs.datasheet %}
+        Datenblatt gefunden: <a href="/vorschlag/{{ entwurf.id }}/datei/{{ rs.datasheet.file | urlencode }}" target="_blank" rel="noopener">{{ rs.datasheet.file }}</a>
+        <span class="meta">(von <a href="{{ rs.datasheet.url }}" target="_blank" rel="noopener noreferrer">{{ rs.datasheet.url | truncate(60) }}</a>)</span>
+        {% else %}Kein Datenblatt als PDF gefunden.{% endif %}
+      </p>
+      {% if rs.read %}
+      <p class="hint">Gelesen und mit Beleg geprüft:</p>
+      <ul class="research-list">
+        {% for r in rs.read %}
+        <li>
+          <a href="{{ r.url }}" target="_blank" rel="noopener noreferrer">{{ r.title or r.url }}</a>
+          <span class="meta">– {% if r.accepted %}übernommen: {% for f in r.accepted %}{{ field_label(f) }}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}nichts übernommen{% endif %}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      {% if rs.rejected %}
+      <p class="hint">Nicht übernommen, weil der Beleg fehlt:</p>
+      <ul class="research-list">
+        {% for r in rs.rejected %}
+        <li>{{ field_label(r.field) }}: „{{ r.value }}“ <span class="meta">– {{ r.reason }}</span></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      {% endif %}
+    </section>
+    {% endif %}
 
     {% if vergeben %}
     <p class="notice" role="status">
@@ -63,7 +163,7 @@
     <ul class="drafts">
       {% for f in entwurf.files %}
       <li>
-        <span><span class="path">{{ f.path }}</span> <span class="meta">{{ f.size | filesize }}</span></span>
+        <span><a class="path" href="/vorschlag/{{ entwurf.id }}/datei/{{ f.path | urlencode }}" target="_blank" rel="noopener">{{ f.path }}</a> <span class="meta">{{ f.size | filesize }}</span></span>
         {{ zeige_herkunft(describe_source(f.source)) }}
       </li>
       {% endfor %}

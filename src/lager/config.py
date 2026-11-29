@@ -125,6 +125,51 @@ def set_public_url(value: str, config_path: Path = CONFIG_PATH) -> None:
     save_config(cfg, config_path)
 
 
+def set_section_value(section: str, key: str, value: str, config_path: Path = CONFIG_PATH) -> None:
+    """Schreibt `<section>.<key>` in die config.yaml, z. B. llm.model oder websearch.searxng_url.
+
+    Ersetzt nur die eine Zeile (ein Kommentar dahinter bleibt), damit die übrigen Einträge
+    und Kommentare erhalten bleiben. Fehlt der Schlüssel, kommt er an den Anfang des
+    Abschnitts; fehlt der Abschnitt, wird er angehängt. Ergibt das kein gültiges YAML mit
+    dem neuen Wert, wird die Datei als Ganzes geschrieben (ohne Kommentare).
+    """
+    ensure_config_file(config_path)
+    text = config_path.read_text(encoding="utf-8") if config_path.exists() else ""
+    stored = json.dumps(value, ensure_ascii=False)
+    lines = text.splitlines(keepends=True)
+    head = re.compile(rf"^{re.escape(section)}:\s*(#.*)?$")
+    item = re.compile(rf"^(?P<indent>[ \t]+){re.escape(key)}:[ \t]*(?P<value>[^#\n]*?)(?P<rest>[ \t]+#.*)?$")
+    start = next((i for i, line in enumerate(lines) if head.match(line.rstrip("\r\n"))), None)
+    if start is None:
+        sep = "" if not text or text.endswith("\n") else "\n"
+        new_text = f"{text}{sep}\n{section}:\n  {key}: {stored}\n"
+    else:
+        end = start + 1
+        while end < len(lines) and (not lines[end].strip() or lines[end][:1] in " \t#"):
+            end += 1
+        for i in range(start + 1, end):
+            match = item.match(lines[i].rstrip("\r\n"))
+            if match:
+                newline = lines[i][len(lines[i].rstrip("\r\n")):] or "\n"
+                lines[i] = f"{match['indent']}{key}: {stored}{match['rest'] or ''}{newline}"
+                break
+        else:
+            lines.insert(start + 1, f"  {key}: {stored}\n")
+        new_text = "".join(lines)
+    try:
+        data = yaml.safe_load(new_text) or {}
+        written = (data.get(section) or {}).get(key) if isinstance(data, dict) else None
+    except (yaml.YAMLError, AttributeError):
+        written = None
+    if written == value:
+        config_path.write_text(new_text, encoding="utf-8")
+        return
+    cfg = load_config(config_path)
+    part = cfg.get(section) if isinstance(cfg.get(section), dict) else {}
+    cfg[section] = {**part, key: value}
+    save_config(cfg, config_path)
+
+
 def _public_url_in(text: str) -> Any:
     """server.public_url aus einem YAML-Text, oder None (auch bei ungültigem YAML)."""
     try:

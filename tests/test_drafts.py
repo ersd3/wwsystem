@@ -156,7 +156,7 @@ def test_alle_wartenden_der_reihe_nach(lager_voll, monkeypatch):
     for name in ("a", "b", "c"):
         drafts.create(lager_voll, name)
     seen = []
-    monkeypatch.setattr(drafts, "STAGES", (lambda root, doc, cfg: seen.append(doc["input"]),))
+    monkeypatch.setattr(drafts, "STAGES", (lambda root, doc, cfg, step: seen.append(doc["input"]),))
 
     assert drafts.process_pending(lager_voll, should_stop=lambda: True) == 0
     assert drafts.process_pending(lager_voll) == 3
@@ -189,7 +189,7 @@ def test_liegengebliebener_entwurf_wird_neu_vorbereitet(lager_voll):
 
 
 def test_fehler_in_einer_stufe(lager_voll, monkeypatch):
-    def broken(root, doc, cfg):
+    def broken(root, doc, cfg, step):
         raise RuntimeError("Mouser antwortet nicht")
 
     monkeypatch.setattr(drafts, "STAGES", (drafts._stage_input, broken))
@@ -498,7 +498,8 @@ def test_vorschlag_im_hintergrund(phone, app, lager_voll):
     ready = phone.get(f"/vorschlag/{draft.id}").text
     assert "http-equiv" not in ready
     assert 'name="bezeichnung" value="irlz44 mosfet"' in ready
-    assert "aus deiner Eingabe" in ready and "Noch ist nichts gespeichert" in ready
+    assert '<span class="source-badge">aus deiner Eingabe</span>' in ready
+    assert "Noch ist nichts gespeichert" in ready
 
 
 def test_vorschlag_ohne_eingabe(client, lager_voll):
@@ -554,7 +555,7 @@ def test_speichern_waehrend_der_vorbereitung(client, lager_voll):
 
 
 def test_fehler_beim_vorbereiten_im_browser(client, lager_voll, monkeypatch):
-    def broken(root, doc, cfg):
+    def broken(root, doc, cfg, step):
         raise RuntimeError("keine Verbindung")
 
     monkeypatch.setattr(drafts, "STAGES", (drafts._stage_input, broken))
@@ -584,7 +585,7 @@ def test_vorschlag_speichern_mit_fehler(client, lager_voll):
     assert "Bitte eine Kategorie wählen" in response.text
     # Was Lukas eingetragen hat, bleibt stehen; die Herkunft gilt nur für unveränderte Werte.
     assert 'value="NE555 Timer"' in response.text and 'value="Timer"' in response.text
-    assert "aus deiner Eingabe" not in response.text
+    assert '<span class="source-badge">aus deiner Eingabe' not in response.text
     assert drafts.load(lager_voll, draft.id).value("part") == "NE555"
 
 

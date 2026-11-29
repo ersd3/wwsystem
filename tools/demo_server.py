@@ -6,7 +6,9 @@ config.yaml an und startet den Server damit.
 
 Aufruf (im Projektordner):
 
-    .venv/Scripts/python.exe tools/demo_server.py [--port 8765] [--host 127.0.0.1] [--dir ORDNER]
+    .venv/Scripts/python.exe tools/demo_server.py [--port 8765] [--host 127.0.0.1] [--dir ORDNER] [--ki]
+
+Mit --ki fragt der Server die KI aus der eigenen config.yaml (Abschnitt llm, LM Studio).
 
 Ohne --dir entsteht ein Ordner im Temp-Verzeichnis. Ein angegebener Ordner muss neu oder
 leer sein; gelöscht wird nie etwas. Beenden mit Strg+C.
@@ -20,6 +22,7 @@ from pathlib import Path
 import uvicorn
 
 from lager import categories, parts
+from lager.config import load_config
 from lager.server.app import create_app
 
 CONFIG = """# Konfiguration des Wegwerf-Lagers (tools/demo_server.py)
@@ -73,13 +76,23 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--host", default="127.0.0.1", help="0.0.0.0 = auch fürs Handy im WLAN")
     parser.add_argument("--dir", type=Path, default=None, help="neuer oder leerer Ordner")
+    parser.add_argument(
+        "--ki", action="store_true",
+        help="KI wie in der eigenen config.yaml (nur der Abschnitt llm, z. B. LM Studio)",
+    )
     args = parser.parse_args()
 
     base = args.dir if args.dir is not None else Path(tempfile.mkdtemp(prefix="lager-demo-"))
     root, config_path = build(base)
+    cfg = {"write_token": ""}
+    if args.ki:
+        # Nur die KI-Einstellungen übernehmen, nichts anderes (z. B. keinen Mouser-Schlüssel).
+        cfg["llm"] = load_config().get("llm") or {}
     print(f"Wegwerf-Lager: {root}", flush=True)
     print(f"Server: http://{args.host}:{args.port}  (Beenden mit Strg+C)", flush=True)
-    app = create_app(root, {"write_token": ""}, config_path, bind_host=args.host)
+    if args.ki:
+        print(f"KI: {cfg['llm'].get('model', '?')} unter {cfg['llm'].get('base_url', '?')}", flush=True)
+    app = create_app(root, cfg, config_path, bind_host=args.host)
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 
 

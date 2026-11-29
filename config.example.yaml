@@ -24,17 +24,29 @@ server:
 write_token: ""
 
 
-# Automatisch ergänzen (geplant, KONZEPT.md §6d). Den Schlüssel nur in der eigenen
+# Automatisch ergänzen (KONZEPT.md §6d). Den Schlüssel nur in der eigenen
 # config.yaml eintragen, nie hier: Diese Vorlage steht in Git und ist öffentlich.
-# Kostenloser Schlüssel: mouser.com, „Search API“.
+# Kostenloser Schlüssel: mouser.com, „Search API“ (noch nicht angebunden).
 mouser:
   api_key: ""
 
-# Lokales Sprachmodell über LM Studio (OpenAI-kompatible Schnittstelle).
-# LM Studio: Server starten mit `lms server start`, Modell laden mit `lms load <modell>`.
+# Lokales Sprachmodell über LM Studio (OpenAI-kompatible Schnittstelle) für Vorschläge.
+# Ohne base_url ist die KI aus; ohne model gilt Muse Glimmer. Das Modell lässt sich auf der
+# Seite „KI und Websuche“ (oder mit `lager ai use`) für alle wählen.
+# Läuft LM Studio auf diesem Rechner, lädt der Server das Modell selbst und wählt den Anteil
+# auf der Grafikkarte nach dem freien Grafikspeicher (KONZEPT.md §6d).
 llm:
   base_url: "http://127.0.0.1:1234/v1"
   model: "meta/muse-glimmer"
+  reasoning_effort: "low"   # Denkstufe: low = kürzer nachdenken, "" = Standard des Modells
+  timeout: 600              # Sekunden je Anfrage
+  manage: true              # false = Modelle nur von Hand in LM Studio laden
+  gpu_reserve_gb: 2.5       # so viel Grafikspeicher bleibt neben dem Modell frei
+
+# Websuche für die Recherche: eigene SearXNG (json in ihrer settings.yml freischalten).
+# Leer = keine Recherche im Netz.
+websearch:
+  searxng_url: ""
 
 
 # Dateiarten nach Dateiendung (optional). Ohne diesen Eintrag gelten die Standardwerte:

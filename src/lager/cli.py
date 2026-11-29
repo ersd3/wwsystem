@@ -17,6 +17,9 @@ from typing import List, Optional
 import typer
 
 from . import __version__, categories as catmod
+from . import assist as assistmod
+from . import llm as llmmod
+from . import lmstudio, websearch
 from . import db as dbmod
 from . import dialogs as dialogmod
 from . import drafts as draftmod
@@ -57,6 +60,8 @@ draft_app = typer.Typer(
     help="Vorschläge für neue Bauteile („Automatisch ergänzen“): anlegen, prüfen, speichern."
 )
 app.add_typer(draft_app, name="draft")
+ai_app = typer.Typer(help="KI und Websuche: Modell für alle wählen, Stand ansehen, SearXNG einstellen.")
+app.add_typer(ai_app, name="ai")
 
 
 def force_utf8_output() -> None:
@@ -834,6 +839,26 @@ def _echo_draft(draft: draftmod.Draft) -> None:
         source = draftmod.describe_source(item.source)
         origin = f"  [{source['text']}]" if source else ""
         typer.echo(f"  Datei: {item.path} ({item.size} B){origin}")
+    ai = draft.ai
+    if ai is None:
+        return
+    typer.echo("  Hinweise der KI (ohne Beleg, nicht in den Feldern):")
+    if ai["note"]:
+        typer.echo(f"    {ai['note']}")
+        return
+    rows = [
+        ("Suchbegriffe", ", ".join(ai["search_terms"])),
+        ("Einordnung", assistmod.KIND_LABELS.get(ai["kind"], "")),
+        ("Chips darauf", ", ".join(ai["main_chips"])),
+        ("Beschreibung", ai["description"]),
+        ("Hersteller", ai["manufacturer"]),
+        ("Gehäuse", ai["package"]),
+        ("Sicherheit der KI", assistmod.CONFIDENCE_LABELS.get(ai["confidence"], "")),
+    ]
+    for label, value in rows:
+        if value:
+            typer.echo(f"    {label}: {value}")
+    typer.echo(f"    ({ai['model']}, {ai['seconds']} s)")
 
 
 @draft_app.command("new")
@@ -901,6 +926,25 @@ def draft_show(
         _echo_draft(draft)
 
 
+@draft_app.command("prepare")
+def draft_prepare(
+    entwurf: str = typer.Argument(..., help="ID aus `lager draft list`"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Bereitet einen Vorschlag (noch einmal) vor, z. B. nachdem LM Studio gestartet wurde."""
+    root = _require_root()
+    try:
+        draftmod.requeue(root, entwurf)
+        draftmod.process(root, entwurf, load_config())
+        draft = draftmod.load(root, entwurf)
+    except ValueError as e:
+        _fail(str(e))
+    if as_json:
+        _print(draft.as_dict(root), True)
+    else:
+        _echo_draft(draft)
+
+
 @draft_app.command("save")
 def draft_save(
     entwurf: str = typer.Argument(..., help="ID aus `lager draft list`"),
@@ -953,6 +997,20 @@ def draft_save(
     _print({"teil": str(part_dir), "fehler": errors}, as_json)
 
 
+@draft_app.command("cancel")
+def draft_cancel(
+    entwurf: str = typer.Argument(..., help="ID aus `lager draft list`"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Bricht das Vorbereiten ab; danach lässt sich der Vorschlag von Hand ergänzen."""
+    root = _require_root()
+    try:
+        draft = draftmod.cancel(root, entwurf)
+    except ValueError as e:
+        _fail(str(e))
+    _print({"vorschlag": draft.id, "stand": draft.status}, as_json)
+
+
 @draft_app.command("discard")
 def draft_discard(
     entwurf: str = typer.Argument(..., help="ID aus `lager draft list`"),
@@ -965,6 +1023,90 @@ def draft_discard(
     except ValueError as e:
         _fail(str(e))
     _print({"verworfen": entwurf, "papierkorb": str(trashed)}, as_json)
+
+
+# ---------------------------------------------------------------- ai
+
+
+def _ai_models(cfg: dict) -> list[dict]:
+    """Modelle in LM Studio (lmstudio.overview): Auswahl, Standard, geladen, Anteil beim Laden."""
+    section = cfg.get("llm") if isinstance(cfg.get("llm"), dict) else {}
+    selected = str(section.get("model") or "").strip() or lmstudio.DEFAULT_MODEL
+    info = lmstudio.overview(cfg, selected)
+    if info["problem"] and lmstudio.lms_path(cfg) is not None:
+        _fail(info["problem"])
+    return info["models"]
+
+
+@ai_app.command("status")
+def ai_status(as_json: bool = typer.Option(False, "--json")) -> None:
+    """Zeigt, welches Modell gilt, ob LM Studio gesteuert wird und ob SearXNG sucht."""
+    cfg = load_config()
+    settings = llmmod.LlmSettings.from_config(cfg)
+    searx = websearch.searxng_url(cfg)
+    data = {
+        "ki_eingerichtet": settings is not None,
+        "modell": settings.model if settings else "",
+        "adresse": settings.base_url if settings else "",
+        "denkstufe": settings.reasoning_effort if settings else "",
+        "server_laedt_modelle": bool(settings and lmstudio.manages(cfg, settings.base_url)),
+        "searxng": searx,
+        "searxng_problem": websearch.check(searx) if searx else "nicht eingerichtet",
+    }
+    _print(data, as_json)
+
+
+@ai_app.command("models")
+def ai_models(as_json: bool = typer.Option(False, "--json")) -> None:
+    """Listet die Modelle in LM Studio; * = gewählt, mit Anteil auf der Grafikkarte, falls jetzt geladen."""
+    cfg = load_config()
+    rows = _ai_models(cfg)
+    if as_json:
+        _print({"modelle": rows}, True)
+        return
+    if not rows:
+        typer.echo("LM Studio (lms) wurde nicht gefunden oder kennt keine Modelle.")
+        return
+    for row in rows:
+        mark = "*" if row["selected"] else " "
+        extra = " (Standard)" if row["default"] else ""
+        if row["loaded"]:
+            state = "geladen" + (f", {lmstudio.describe_ratio(row['ratio'])}" if row["ratio"] else "")
+        else:
+            state = f"jetzt {lmstudio.describe_ratio(row['ratio'])}"
+        typer.echo(
+            f"{mark} {row['key']}  {row['name']}{extra}, {row['params']}, {row['size_gb']} GB, {state}"
+        )
+    typer.echo("Wählen: lager ai use <Modell>")
+
+
+@ai_app.command("use")
+def ai_use(
+    modell: str = typer.Argument(..., help="Kennung aus `lager ai models`, z. B. meta/muse-glimmer"),
+    denkstufe: str = typer.Option("low", "--denkstufe", help='low (empfohlen) oder standard (Standard des Modells)'),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Wählt das Modell für alle (steht danach in config.yaml). Ein laufender Server liest es erst nach einem Neustart."""
+    cfg = load_config()
+    try:
+        previous = llmmod.choose_model(cfg, modell, denkstufe, CONFIG_PATH)
+    except ValueError as e:
+        _fail(str(e))
+    _print({"modell": cfg["llm"]["model"], "vorher": previous}, as_json)
+
+
+@ai_app.command("searxng")
+def ai_searxng(
+    adresse: str = typer.Argument(..., help='z. B. http://127.0.0.1:8888; "" schaltet die Recherche ab'),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Stellt die Adresse der eigenen SearXNG ein und prüft, ob sie sucht."""
+    cfg = load_config()
+    try:
+        url = websearch.set_searxng_url(cfg, adresse, CONFIG_PATH)
+    except ValueError as e:
+        _fail(str(e))
+    _print({"searxng": url, "problem": websearch.check(url) if url else ""}, as_json)
 
 
 # ---------------------------------------------------------------- serve

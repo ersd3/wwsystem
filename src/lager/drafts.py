@@ -33,8 +33,9 @@ from typing import Callable
 
 import yaml
 
+from . import assist
 from . import files as filesmod
-from . import names, trash
+from . import names, research, trash
 from . import parts as partmod
 
 DRAFT_DIR = "_entwuerfe"
@@ -61,6 +62,8 @@ REVIEWABLE = ("ready", "failed")
 # Vorschlags). Ist sie älter als STALE_SECONDS, gilt die Bearbeitung als abgebrochen
 # (z. B. Server beendet) und der Entwurf wird neu vorbereitet.
 LOCK_FILE = ".in-arbeit"
+# Liegt diese Datei im Ordner, hört das Vorbereiten nach dem laufenden Schritt auf (cancel).
+CANCEL_FILE = ".abbrechen"
 STALE_SECONDS = 30 * 60
 _TEMP_FILE = ".draft.yaml.neu"
 HEADER = """# draft.yaml — Vorschlag für ein neues Bauteil („Automatisch ergänzen“, KONZEPT.md §6d)
@@ -94,6 +97,9 @@ class Draft:
     status: str = "ready"  # queued | running | ready | failed
     error: str = ""  # Grund bei failed
     updated: str = ""  # letzte Änderung des Stands, ISO 8601 in UTC
+    ai: dict | None = None  # Hinweise der KI ohne Beleg (assist.py); None = noch keine
+    research: dict | None = None  # Recherche im Netz (research.py); None = noch keine
+    log: tuple = ()  # Schritte beim Vorbereiten: ({"at": …, "text": …}, …)
 
     @property
     def reviewable(self) -> bool:
@@ -124,6 +130,9 @@ class Draft:
                 {"path": item.path, "size": item.size, "source": dict(item.source)}
                 for item in self.files
             ],
+            "ai": dict(self.ai) if self.ai is not None else None,
+            "research": dict(self.research) if self.research is not None else None,
+            "log": [dict(entry) for entry in self.log],
         }
 
 
@@ -220,7 +229,18 @@ def load(root: Path, draft_id: str) -> Draft:
         status=status,
         error=str(doc.get("error") or "") if status == "failed" else "",
         updated=str(doc.get("updated") or created),
+        ai=assist.clean(doc["ai"]) if isinstance(doc.get("ai"), dict) else None,
+        research=research.clean(doc["research"]) if isinstance(doc.get("research"), dict) else None,
+        log=_clean_log(doc.get("log")),
     )
+
+
+def _clean_log(raw) -> tuple:
+    entries_ = []
+    for item in raw if isinstance(raw, list) else []:
+        if isinstance(item, dict) and item.get("text"):
+            entries_.append({"at": str(item.get("at") or ""), "text": " ".join(str(item["text"]).split())})
+    return tuple(entries_[-MAX_LOG:])
 
 
 def entries(root: Path) -> list[Draft]:
@@ -334,7 +354,35 @@ def create(root: Path, text: str) -> Draft:
 # ------------------------------------------------------------ Vorbereiten
 
 
-def _stage_input(root: Path, doc: dict, cfg: dict) -> None:
+class Cancelled(Exception):
+    """Lukas hat das Vorbereiten abgebrochen."""
+
+    for_user = True
+
+
+CANCELLED_TEXT = "Das Vorbereiten wurde abgebrochen. Die Werte lassen sich von Hand ergänzen."
+MAX_LOG = 50
+
+
+class Progress:
+    """Wird jeder Stufe mitgegeben: `step("Suche im Netz …")` schreibt den Schritt in
+    draft.yaml (die Seite zeigt ihn, während sie wartet) und prüft vorher, ob Lukas
+    abgebrochen hat (dann Cancelled). `step.folder` ist der Ordner des Vorschlags."""
+
+    def __init__(self, folder: Path, doc: dict):
+        self.folder = folder
+        self.doc = doc
+
+    def __call__(self, text: str) -> None:
+        if (self.folder / CANCEL_FILE).exists():
+            raise Cancelled(CANCELLED_TEXT)
+        log = self.doc.setdefault("log", [])
+        log.append({"at": _now(), "text": " ".join(str(text).split())})
+        del log[:-MAX_LOG]
+        _write(self.folder, self.doc)
+
+
+def _stage_input(root: Path, doc: dict, cfg: dict, step: Progress) -> None:
     """Stufe 1: die Eingabe als Bezeichnung vorschlagen (nur Leerzeichen aufgeräumt)."""
     part = doc["fields"].setdefault("part", {})
     if not _clean_value("part", part.get("value")):
@@ -342,9 +390,14 @@ def _stage_input(root: Path, doc: dict, cfg: dict) -> None:
 
 
 # Die Stufen eines Vorschlags, in dieser Reihenfolge (KONZEPT.md §6d). Jede bekommt das Lager,
-# den Inhalt von draft.yaml (zum Ergänzen) und die Einstellungen. Mouser, KiCad und die
-# KI-Recherche kommen in den nächsten Schritten dazu.
-STAGES: tuple[Callable[[Path, dict, dict], None], ...] = (_stage_input,)
+# den Inhalt von draft.yaml (zum Ergänzen), die Einstellungen und `step` für den Fortschritt.
+# Stufe 2 ist die KI (Suchbegriffe und Einordnung, assist.py), dann die Recherche im Netz
+# (research.py). Händler-Schnittstellen und KiCad kommen später dazu.
+STAGES: tuple[Callable[[Path, dict, dict, Progress], None], ...] = (
+    _stage_input,
+    assist.stage,
+    research.stage,
+)
 
 
 def _lock_is_stale(lock: Path) -> bool:
@@ -394,13 +447,20 @@ def process(root: Path, draft_id: str, cfg: dict | None = None) -> bool:
         if doc.get("status") not in ("queued", "running"):
             return False
         doc["fields"] = doc.get("fields") if isinstance(doc.get("fields"), dict) else {}
-        doc.update({"status": "running", "error": "", "updated": _now()})
+        (folder / CANCEL_FILE).unlink(missing_ok=True)  # ein alter Abbruch gilt nicht mehr
+        doc.update({"status": "running", "error": "", "updated": _now(), "log": []})
         _write(folder, doc)
+        step = Progress(folder, doc)
         try:
             for stage in STAGES:
-                stage(root, doc, cfg or {})
+                if (folder / CANCEL_FILE).exists():
+                    raise Cancelled(CANCELLED_TEXT)
+                stage(root, doc, cfg or {}, step)
         except Exception as e:  # noqa: BLE001 - eine Stufe darf den Arbeiter nicht anhalten
-            doc.update({"status": "failed", "error": f"{type(e).__name__}: {e}"})
+            # Fehler mit einem Grund für Lukas (z. B. „KI nicht erreichbar“) so, wie sie sind;
+            # alles andere mit der Art des Fehlers, damit es sich nachvollziehen lässt.
+            reason = str(e) if getattr(e, "for_user", False) else f"{type(e).__name__}: {e}"
+            doc.update({"status": "failed", "error": reason})
         else:
             doc["status"] = "ready"
         doc["updated"] = _now()
@@ -409,7 +469,43 @@ def process(root: Path, draft_id: str, cfg: dict | None = None) -> bool:
     except (FileNotFoundError, ValueError):
         return False  # inzwischen verworfen oder unlesbar
     finally:
+        (folder / CANCEL_FILE).unlink(missing_ok=True)
         lock.unlink(missing_ok=True)
+
+
+def cancel(root: Path, draft_id: str) -> Draft:
+    """Bricht das Vorbereiten ab; danach lässt sich der Vorschlag von Hand ergänzen.
+
+    Wird er gerade vorbereitet, hört der Arbeiter nach dem laufenden Schritt auf (eine
+    Anfrage an die KI läuft zu Ende). Wartet er noch, wird er gar nicht erst vorbereitet.
+    """
+    folder = _folder(root, draft_id)
+    doc = _read_doc(folder)
+    if doc.get("status") not in ("queued", "running"):
+        return load(root, draft_id)
+    lock = folder / LOCK_FILE
+    if lock.exists() and not _lock_is_stale(lock):
+        (folder / CANCEL_FILE).touch()
+    else:
+        doc.update({"status": "failed", "error": CANCELLED_TEXT, "updated": _now()})
+        _write(folder, doc)
+    return load(root, draft_id)
+
+
+def requeue(root: Path, draft_id: str) -> Draft:
+    """Stellt einen fertigen oder gescheiterten Vorschlag wieder in die Warteschlange.
+
+    Zum Beispiel, nachdem LM Studio gestartet wurde. Die Stufen laufen dann noch einmal;
+    was Lukas auf der Seite eingetragen, aber nicht gespeichert hat, gehört nicht dazu.
+    """
+    folder = _folder(root, draft_id)
+    if (folder / LOCK_FILE).exists() and not _lock_is_stale(folder / LOCK_FILE):
+        raise ValueError("Der Vorschlag wird gerade vorbereitet.")
+    doc = _read_doc(folder)
+    if doc.get("status") not in ("queued", "running"):
+        doc.update({"status": "queued", "error": "", "updated": _now()})
+        _write(folder, doc)
+    return load(root, draft_id)
 
 
 def process_pending(

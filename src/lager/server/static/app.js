@@ -61,6 +61,25 @@ document.documentElement.classList.add('js');
   schedule();
 })();
 
+// Vorschlag prüfen: Ein Knopf mit data-fill="<Feld-ID>" schreibt data-value in das Feld
+// (Hinweise der KI übernehmen). Wird ein Feld geändert, verschwindet die Herkunft darunter:
+// Sie gilt nur für den vorgeschlagenen Wert.
+(function () {
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest ? event.target.closest('[data-fill]') : null;
+    if (!button) return;
+    var field = document.getElementById(button.getAttribute('data-fill'));
+    if (!field) return;
+    field.value = button.getAttribute('data-value');
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    field.focus();
+  });
+  document.addEventListener('input', function (event) {
+    var next = event.target.nextElementSibling;
+    if (next && next.classList.contains('source')) next.hidden = true;
+  });
+})();
+
 // Unterkategorie: nur die der gewählten Kategorie zur Auswahl stellen.
 // Der Server liefert alle als <option data-kategorie="..." data-kurz="...">.
 (function () {

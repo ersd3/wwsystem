@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}KI und Websuche – Lager{% endblock %}
+{% block main %}
+  <article class="detail">
+    <h1>KI und Websuche</h1>
+    <p class="lead-small">Gilt für das ganze Lager, auf allen Geräten.</p>
+
+    <section aria-labelledby="modell-titel">
+      <h2 id="modell-titel">Modell</h2>
+      {% if lms_problem %}<p class="notice">{{ lms_problem }}</p>{% endif %}
+      {% if gpu %}<p class="hint">Grafikkarte jetzt: {{ gpu.free }} von {{ gpu.total }} GB frei.</p>{% endif %}
+      <form action="/einstellungen/ki" method="post" class="stack">
+        {% if modelle %}
+        <fieldset class="models">
+          <legend>Welches Modell bereitet Vorschläge vor?</legend>
+          {% for m in modelle %}
+          <label class="model-option">
+            <input type="radio" name="modell" value="{{ m.key }}"{% if m.selected %} checked{% endif %}{% if schreibschutz %} disabled{% endif %}>
+            <span class="model-main">
+              <span class="part">{{ m.name }}{% if m.default %} <span class="meta">(Standard)</span>{% endif %}</span>
+              <span class="meta">{{ m.params }} · {{ m.size_gb | string | replace(".", ",") }} GB · {{ m.quantization }}{% if m.vision %} · liest Bilder{% endif %}</span>
+              {% if m.loaded %}
+              <span class="meta"><strong>ist geladen</strong>{% if m.ratio_text %}, {{ m.ratio_text }}{% endif %}</span>
+              {% else %}
+              <span class="meta">Würde jetzt {{ m.ratio_text }} geladen</span>
+              {% endif %}
+            </span>
+          </label>
+          {% endfor %}
+        </fieldset>
+        {% else %}
+        <label for="modell">Modell (Kennung in LM Studio)</label>
+        <input id="modell" type="text" name="modell" value="{{ ausgewaehlt }}" autocomplete="off"
+               autocapitalize="off" spellcheck="false"{% if schreibschutz %} disabled{% endif %}>
+        {% endif %}
+
+        <label for="denkstufe">Denkstufe</label>
+        <select id="denkstufe" name="denkstufe"{% if schreibschutz %} disabled{% endif %}>
+          {% for wert, text in denkstufen.items() %}
+          <option value="{{ wert }}"{% if denkstufe == wert %} selected{% endif %}>{{ text }}</option>
+          {% endfor %}
+        </select>
+        <p class="hint">
+          Der Server lädt das Modell selbst, sobald er einen Vorschlag vorbereitet, und gibt ihm so
+          viel Grafikspeicher, wie gerade frei ist. Passt es nicht ganz hinein, kommt nur ein Teil
+          auf die Grafikkarte; das ist langsamer, aber schneller als ein Modell, das in den
+          Arbeitsspeicher ausweichen muss. Nach 30 Minuten ohne Anfrage gibt LM Studio den
+          Speicher wieder frei. Beim Wechsel wird das bisherige Modell entladen.
+        </p>
+        {% if schreibschutz %}
+        <p class="empty">Der Schreibschutz ist aktiv. <a href="/anmelden">Anmelden</a>, um das Modell zu ändern.</p>
+        {% else %}
+        <button type="submit">Übernehmen</button>
+        {% endif %}
+      </form>
+    </section>
+
+    <section aria-labelledby="suche-titel">
+      <h2 id="suche-titel">Websuche (SearXNG)</h2>
+      <p>
+        {% if not searx_url %}<span class="status">nicht eingerichtet</span>
+        {% elif searx_problem %}<span class="status status-failed">nicht bereit</span>
+        {% else %}<span class="status status-ready">sucht</span>{% endif %}
+      </p>
+      {% if searx_problem %}<p class="trash-problem">{{ searx_problem }}</p>{% endif %}
+      <form action="/einstellungen/ki/websuche" method="post" class="stack">
+        <label for="searxng_url">Adresse der eigenen SearXNG</label>
+        <input id="searxng_url" type="text" name="searxng_url" value="{{ searx_url }}"
+               placeholder="http://127.0.0.1:8888" autocomplete="off" autocapitalize="off"
+               spellcheck="false"{% if schreibschutz %} disabled{% endif %}>
+        <p class="hint">
+          Die Recherche sucht dort nach Datenblättern und Angaben und liest die gefundenen Seiten.
+          In der settings.yml von SearXNG muss das Format json freigeschaltet sein. Leer lassen
+          schaltet die Recherche ab.
+        </p>
+        {% if not schreibschutz %}<button type="submit">Speichern</button>{% endif %}
+      </form>
+    </section>
+  </article>
+{% endblock %}

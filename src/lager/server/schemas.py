@@ -104,6 +104,52 @@ class DraftFile(BaseModel):
     source: Dict[str, str]
 
 
+class DraftAi(BaseModel):
+    """Hinweise der KI ohne Beleg (Suchbegriffe und Einordnung); füllen keine Felder."""
+
+    model: str = ""
+    at: str = ""  # ISO 8601, UTC
+    seconds: float = 0
+    search_terms: List[str] = []
+    kind: str = ""  # part (Händlerteil) | module (Modul, No-Name) | generic (nur Wert)
+    main_chips: List[str] = []
+    manufacturer: str = ""
+    package: str = ""
+    description: str = ""
+    confidence: str = ""  # high | medium | low (Selbsteinschätzung der KI)
+    note: str = ""  # z. B. „Die KI ist nicht eingerichtet“
+
+
+class DraftResearchRead(BaseModel):
+    url: str
+    title: str = ""
+    accepted: List[str] = []  # übernommene Felder (manufacturer, name)
+
+
+class DraftResearchRejected(BaseModel):
+    field: str
+    value: str
+    url: str
+    reason: str  # warum der Beleg nicht reicht
+
+
+class DraftResearch(BaseModel):
+    """Recherche im Netz (SearXNG) mit Belegprüfung."""
+
+    at: str = ""
+    queries: List[str] = []
+    hits: List[Dict[str, str]] = []  # [{url, title}]
+    datasheet: Optional[Dict[str, str]] = None  # {url, file}
+    read: List[DraftResearchRead] = []
+    rejected: List[DraftResearchRejected] = []
+    note: str = ""
+
+
+class DraftLogEntry(BaseModel):
+    at: str  # ISO 8601, UTC
+    text: str
+
+
 class Draft(BaseModel):
     id: str  # Name des Ordners unter _entwuerfe, z. B. 20261127T091500Z
     created: str  # ISO 8601, UTC
@@ -114,6 +160,9 @@ class Draft(BaseModel):
     path: str  # relativ zum Lager-Root
     fields: Dict[str, DraftField]  # part, category, subcategory, name, manufacturer, aliases, tags, notes
     files: List[DraftFile]
+    ai: Optional[DraftAi] = None  # None, solange die KI-Stufe noch nicht gelaufen ist
+    research: Optional[DraftResearch] = None  # None, solange die Recherche nicht gelaufen ist
+    log: List[DraftLogEntry] = []  # Schritte beim Vorbereiten
 
 
 class DraftList(BaseModel):

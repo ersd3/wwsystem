@@ -23,16 +23,23 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from .. import __version__, db, indexer
+from .. import assist as assistmod
 from .. import categories as catmod
 from .. import dialogs as dialogmod
 from .. import drafts as draftmod
 from .. import files as filesmod
 from .. import labels as labelmod
+from .. import llm as llmmod
+from .. import lmstudio
 from .. import parts as partmod
+from .. import research as researchmod
 from .. import root as rootmod
 from .. import search as searchmod
 from .. import trash as trashmod
-from ..config import CONFIG_PATH, load_config, set_lager_root, set_public_url
+from .. import websearch
+from ..config import (
+    CONFIG_PATH, load_config, set_lager_root, set_public_url,
+)
 from .schemas import (
     Category, Draft, DraftDiscardResult, DraftList, FileDeleteResult, Health, IndexStatus,
     NewCategory, NewDraft, NewPart, Part, PartChanges, PartDeleteResult, RebuildResult,
@@ -125,6 +132,9 @@ templates.env.filters["ortszeit"] = trashmod.local_time
 templates.env.globals["kind_label"] = lambda kind: KIND_LABELS.get(kind, kind)
 templates.env.globals["describe_source"] = draftmod.describe_source
 templates.env.globals["status_label"] = lambda status: draftmod.STATUS_LABELS.get(status, status)
+templates.env.globals["field_label"] = lambda field: researchmod.FIELD_LABELS.get(field, field)
+templates.env.globals["ai_kind_label"] = lambda kind: assistmod.KIND_LABELS.get(kind, "")
+templates.env.globals["ai_confidence_label"] = lambda c: assistmod.CONFIDENCE_LABELS.get(c, "")
 
 
 # ------------------------------------------------------------------ Helfer
@@ -1358,6 +1368,50 @@ def page_draft_save(
     return _to_start(part_dir.name, "angelegt")
 
 
+@pages.get("/vorschlag/{draft_id}/datei/{rel_path:path}")
+def page_draft_file(request: Request, draft_id: str, rel_path: str) -> FileResponse:
+    """Eine Datei aus einem Vorschlag ansehen, z. B. das gefundene Datenblatt, vor dem Speichern."""
+    try:
+        draft = draftmod.load(request.app.state.root, draft_id)
+    except ValueError:
+        raise HTTPException(404, "Vorschlag nicht gefunden.")
+    # Nur Dateien, die der Vorschlag selbst auflistet: rel_path kann so nicht hinauszeigen.
+    if rel_path not in {item.path for item in draft.files}:
+        raise HTTPException(404, "Datei nicht gefunden.")
+    full = draft.folder.joinpath(*rel_path.split("/"))
+    inline = full.suffix.lower().lstrip(".") in INLINE_EXTENSIONS
+    return FileResponse(
+        full,
+        media_type=mimetypes.guess_type(full.name)[0] or "application/octet-stream",
+        filename=full.name,
+        content_disposition_type="inline" if inline else "attachment",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
+
+
+@pages.post("/vorschlag/{draft_id}/abbrechen", dependencies=[Depends(require_write)])
+def page_draft_cancel(request: Request, draft_id: str):
+    """Vorbereiten abbrechen; danach lässt sich der Vorschlag von Hand ergänzen."""
+    try:
+        draftmod.cancel(request.app.state.root, draft_id)
+    except ValueError:
+        return _draft_page(request, draft_id)
+    return RedirectResponse(f"/vorschlag/{draft_id}", status_code=303)
+
+
+@pages.post("/vorschlag/{draft_id}/erneut", dependencies=[Depends(require_write)])
+def page_draft_requeue(request: Request, draft_id: str):
+    """Noch einmal vorbereiten, z. B. nachdem LM Studio gestartet wurde."""
+    try:
+        draftmod.requeue(request.app.state.root, draft_id)
+    except draftmod.DraftNotFound:
+        return _draft_page(request, draft_id)
+    except ValueError as e:
+        return _draft_page(request, draft_id, meldung=str(e), status=409)
+    request.app.state.worker.wake()
+    return RedirectResponse(f"/vorschlag/{draft_id}", status_code=303)
+
+
 @pages.post("/vorschlag/{draft_id}/verwerfen", dependencies=[Depends(require_write)])
 def page_draft_discard(request: Request, draft_id: str):
     try:
@@ -1406,6 +1460,76 @@ def page_pick_folder(request: Request) -> dict:
     except dialogmod.DialogUnavailable as e:
         raise HTTPException(503, str(e))
     return {"pfad": str(chosen) if chosen else ""}
+
+
+# ----------------------------------------------------------- KI und Websuche
+
+# Denkstufe im Formular: "standard" steht für "" (ein leeres Feld käme nicht an).
+REASONING_CHOICES = {"low": "niedrig (empfohlen, etwa viermal so schnell)", "standard": "Standard des Modells"}
+
+
+def _ai_settings(request: Request) -> dict:
+    """Was die Seite „KI und Websuche“ zeigt: Modelle in LM Studio, Auswahl, Grafikkarte, SearXNG."""
+    cfg = request.app.state.cfg
+    section = cfg.get("llm") if isinstance(cfg.get("llm"), dict) else {}
+    selected = str(section.get("model") or "").strip() or lmstudio.DEFAULT_MODEL
+    info = lmstudio.overview(cfg, selected)
+    problem = info["problem"]
+    if problem and not info["models"]:
+        problem += " Das Modell lässt sich dann nur von Hand eintragen."
+    gpu = info["gpu"]
+    rows = [
+        dict(m, ratio_text=lmstudio.describe_ratio(m["ratio"]) if m["ratio"] else "")
+        for m in info["models"]
+    ]
+    searx = websearch.searxng_url(cfg)
+    return {
+        "modelle": rows,
+        "ausgewaehlt": selected,
+        "lms_problem": problem,
+        "gpu": {"free": f"{gpu[0]:.1f}".replace(".", ","), "total": f"{gpu[1]:.1f}".replace(".", ",")} if gpu else None,
+        "denkstufe": str(section.get("reasoning_effort", llmmod.DEFAULT_REASONING) or "") or "standard",
+        "denkstufen": REASONING_CHOICES,
+        "ki_aktiv": llmmod.LlmSettings.from_config(cfg) is not None,
+        "searx_url": searx,
+        "searx_problem": websearch.check(searx) if searx else "",
+    }
+
+
+def _ai_page(request: Request, meldung: str = "", erfolg: str = "", status: int = 200):
+    with open_index(request) as conn:
+        context = _page_context(request, conn)
+    context.update(_ai_settings(request))
+    context.update({"meldung": meldung, "erfolg": erfolg})
+    return templates.TemplateResponse(request, "ai_settings.html", context, status_code=status)
+
+
+@pages.get("/einstellungen/ki", response_class=HTMLResponse)
+def page_ai_settings(request: Request, hinweis: str = ""):
+    notices = {
+        "modell": "Gespeichert. Das Modell gilt ab dem nächsten Vorschlag, auf allen Geräten.",
+        "websuche": "Die Adresse der Websuche ist gespeichert.",
+    }
+    return _ai_page(request, erfolg=notices.get(hinweis, ""))
+
+
+@pages.post("/einstellungen/ki", dependencies=[Depends(require_write)])
+def page_ai_settings_save(request: Request, modell: str = Form(""), denkstufe: str = Form("low")):
+    """Modell und Denkstufe für alle wählen (steht danach in config.yaml, gilt sofort)."""
+    try:
+        llmmod.choose_model(request.app.state.cfg, modell, denkstufe, request.app.state.config_path)
+    except ValueError as e:
+        return _ai_page(request, meldung=str(e), status=400)
+    return RedirectResponse("/einstellungen/ki?hinweis=modell", status_code=303)
+
+
+@pages.post("/einstellungen/ki/websuche", dependencies=[Depends(require_write)])
+def page_ai_websearch_save(request: Request, searxng_url: str = Form("")):
+    try:
+        websearch.set_searxng_url(request.app.state.cfg, searxng_url, request.app.state.config_path)
+    except ValueError as e:
+        return _ai_page(request, meldung=str(e), status=400)
+    return RedirectResponse("/einstellungen/ki?hinweis=websuche", status_code=303)
 
 
 # ---------------------------------------------------------------- Papierkorb

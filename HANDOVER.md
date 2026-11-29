@@ -1,21 +1,23 @@
 # HANDOVER — Bauteile-Lagersystem „Lager“
 
-**Stand:** 2026-11-27, Version 0.8.0
+**Stand:** 2026-11-27, Version 0.9.0
 **Zuletzt bearbeitet von:** Claude Opus 5.5 (Claude Code), vorher Claude Fable 5.2
 **Vorgeschichte:** begonnen von einem lokalen LM-Studio-Agenten am 2026-11-11; die ganze Historie steht in Git.
 
 Dieses Dokument beschreibt den aktuellen Zustand. Regeln und Befehle in Kurzform stehen in
-[CLAUDE.md](CLAUDE.md), Konzept und Entscheidungen (D1–D29) in [KONZEPT.md](KONZEPT.md).
+[CLAUDE.md](CLAUDE.md), Konzept und Entscheidungen (D1–D32) in [KONZEPT.md](KONZEPT.md).
 
 ---
 
 ## 0. Einstieg für den nächsten Agenten
 
-**Der Stand ist abgeschlossen:** Alles bis Version 0.8.0 ist committet und auf `main` gepusht.
-**In Arbeit ist „Automatisch ergänzen“** (KONZEPT.md §6d, D25, D26): Schritt 1, das
-Grundgerüst „Vorschlag“, ist fertig (0.8.0). Es sucht noch nichts; vorgeschlagen wird nur die
-Bezeichnung aus der Eingabe. Von Schritt 0 sind die lokalen Modelle getestet; der
-Mouser-Schlüssel wartet noch auf Freigabe. Welcher Schritt als Nächstes kommt, steht in §9.
+**Der Stand ist abgeschlossen:** Alles bis Version 0.9.0 ist committet und auf `main` gepusht.
+**In Arbeit ist „Automatisch ergänzen“** (KONZEPT.md §6d, D25–D32): Das Grundgerüst
+„Vorschlag“ (Vorbereiten im Hintergrund), die Hinweise der KI mit Modellauswahl für alle (der
+Server lädt das Modell selbst, passend zum freien Grafikspeicher) und eine erste Fassung der
+Recherche im Netz über SearXNG sind fertig. **SearXNG läuft noch nicht** (kein Docker/WSL auf
+Lukas' PC). Händler-Schnittstellen fehlen: Mouser nicht freigegeben, DigiKey später.
+Welcher Schritt als Nächstes kommt, steht in §9.
 
 **In dieser Reihenfolge lesen:** `CLAUDE.md` (Regeln, Befehle, Stolpersteine), dieses Dokument,
 dann von `KONZEPT.md` nur die Abschnitte, die zur Aufgabe gehören (§3 Ordner, §5 Kategorien,
@@ -81,7 +83,7 @@ Lukas verwaltet privat eine große Sammlung elektronischer Bauteile. Das System 
 | 3a | QR-Etiketten: Seite `/etiketten` (Druck auf A4), QR-Code auf der Bauteilseite, Adresse als Name, `lager qr url`, `lager qr make` | fertig; von Lukas geprüft: Das Handy liest den Code |
 | – | Verwalten (0.6.0): freie Bezeichnungen, Unterkategorien, umbenennen, verschieben, löschen in den Papierkorb, Hochladen mit Fortschritt, Ordner-Auswahlfenster | fertig; von Lukas am PC ausprobiert: Umbenennen und Löschen gehen, den Papierkorb hat er nicht gefunden |
 | – | Rückmeldung zu 0.6.0 (0.7.0): drei eigene Knöpfe mit neuem Design, eigene Seiten für Umbenennen und Löschen, Papierkorb-Seite mit Wiederherstellen, `config.yaml` lokal | fertig; von Lukas noch nicht ausprobiert |
-| A | Automatisch ergänzen (KONZEPT.md §6d): Vorschlag aus Mouser, KiCad-Bibliothek und lokaler KI-Recherche, Prüfseite | in Arbeit: Grundgerüst „Vorschlag“ fertig (0.8.0, im Browser geprüft, von Lukas noch nicht ausprobiert); Modelle getestet; Mouser-Schlüssel wartet auf Freigabe (§9) |
+| A | Automatisch ergänzen (KONZEPT.md §6d): Vorschlag aus Mouser, KiCad-Bibliothek und lokaler KI-Recherche, Prüfseite | in Arbeit: Grundgerüst „Vorschlag“ (0.8.0, von Lukas ausprobiert, Wünsche umgesetzt), Hinweise der KI mit Modellauswahl (0.9.0, mit echtem Modell geprüft) und Recherche über SearXNG (0.9.0, nur mit Attrappen geprüft, SearXNG noch nicht in Betrieb) fertig; Händler zurückgestellt (§9) |
 | 3b | HTTPS mit Kamera-Scanner in der Seite und Startbildschirm | offen |
 | 4 | MCP-Server für die Datenpflege durch lokale Agenten | offen |
 | 5 | Mengen ein- und ausbuchen mit Verlauf | offen |
@@ -142,6 +144,30 @@ lassen, (B) KiCad-Dateien als Bibliothek bereitstellen.
     Zwischenspeicher seines Browsers (nachgestellt: ohne die neuen Regeln werden die Symbole
     riesig und schwarz). Jetzt `Cache-Control: no-cache` und `?v=<Kennung>` für `style.css`
     und `app.js`; die Symbole tragen Größe und Strich auch am SVG.
+- **0.9.0, Automatisch ergänzen, Schritt 3: Hinweise der KI** (KONZEPT.md §6d, D30):
+  - `llm.py`: Anbindung an LM Studio nur mit der Standardbibliothek; Einstellungen aus
+    `config.yaml` (`llm.base_url`, `llm.model`, `llm.reasoning_effort` Standard `low`,
+    `llm.timeout`); verständliche Fehlertexte („nicht erreichbar … Läuft der Server?“).
+  - `assist.py`: Stufe in `drafts.STAGES`; Prompt und Schema aus dem Probelauf; schreibt den
+    Abschnitt `ai` (Suchbegriffe, Einordnung, Chips, Hersteller, Gehäuse, Beschreibung,
+    Selbsteinschätzung). Füllt keine Felder.
+  - Seite „Vorschlag prüfen“: Kasten „Hinweise der KI“ mit Knöpfen zum Übernehmen in
+    Bezeichnung, Beschreibung, Hersteller; „Erneut vorbereiten“. CLI `lager draft prepare`.
+  - Fehlschlag der KI → Stand „Fehler beim Vorbereiten“ mit Grund; ohne Einrichtung nur ein
+    Hinweis. `tools/demo_server.py --ki` nutzt die KI aus der eigenen `config.yaml`.
+  - Mouser zurückgestellt (Lukas, 2026-11-27); Alternativen recherchiert (KONZEPT.md §6d).
+  - **Modellauswahl für alle (D31, Wunsch von Lukas):** Seite `/einstellungen/ki` „KI und
+    Websuche“ (Link im Fußbereich), `lager ai models | use | status`. `lmstudio.py` lädt das
+    gewählte Modell selbst über `lms` mit einem Anteil nach dem freien Grafikspeicher und
+    entlädt beim Wechsel das alte. Standard Muse Glimmer.
+  - **Recherche im Netz über SearXNG (D32, Wunsch von Lukas), erste Fassung:** `websearch.py`
+    (Suche, Seiten lesen ohne Abrufe ins eigene Netz), `research.py` (KI wählt Datenblatt und
+    Quellen aus der Trefferliste, PDF in den Vorschlag, Hersteller und Beschreibung mit
+    Belegprüfung). Abschnitt „Recherche im Netz“ auf der Prüfseite, Datenblatt dort ansehen
+    (`/vorschlag/<ID>/datei/<Datei>`). SearXNG-Adresse auf derselben Seite oder mit
+    `lager ai searxng`.
+  - **Fortschritt und Abbrechen:** Jede Stufe meldet Schritte (`log` in `draft.yaml`), die
+    wartende Seite zeigt sie; „Vorbereiten abbrechen“ bzw. `lager draft cancel`.
 
 ## 3. Arbeitsregeln
 
@@ -187,6 +213,11 @@ Python 3.14 ist für das Benutzerkonto installiert. Das venv liegt in `.venv` (n
 | `lager trash list`, `lager trash restore <ID>`, `lager trash open` | Papierkorb ansehen, Eintrag zurückholen, Ordner im Explorer öffnen |
 | `lager draft new "<Eingabe>"`, `lager draft list`, `lager draft show <ID>` | Vorschlag anlegen und gleich vorbereiten (die CLI wartet; die Seite arbeitet im Hintergrund), Liste mit Stand, ansehen (jeder Wert mit Herkunft) |
 | `lager draft save <ID> [-c <kategorie>] [-p <Bezeichnung>] …`, `lager draft discard <ID>` | Vorschlag als Bauteil speichern (fehlende Angaben aus dem Vorschlag) oder in den Papierkorb |
+| `lager draft prepare <ID>` | Vorschlag noch einmal vorbereiten, z. B. nachdem LM Studio gestartet wurde |
+| `lager draft cancel <ID>` | Vorbereiten abbrechen; danach von Hand ergänzen |
+| `lager ai models`, `lager ai use <Modell> [--denkstufe low\|standard]`, `lager ai status` | Modelle in LM Studio mit Anteil auf der Grafikkarte; Modell für alle wählen; Stand von KI und SearXNG |
+| `lager ai searxng <Adresse>` | Adresse der eigenen SearXNG speichern und prüfen (`""` schaltet die Recherche ab) |
+| `python tools/demo_server.py --ki` | Wegwerf-Lager mit der KI aus der eigenen `config.yaml` (nur Abschnitt `llm`); in `.claude/launch.json` als `lager-demo-ki` auf Port 8766 |
 | `python tools/probelauf.py mouser [Begriff …] [--exakt]` | Mouser-Schlüssel prüfen, Trefferlisten ansehen (Schlüssel aus `config.yaml`, wird nie ausgegeben) |
 | `python tools/probelauf.py modell [--model ID] [--bild PFAD] [--json DATEI] [--denken niedrig]` | ein geladenes Modell über LM Studio auf Tempo und Güte testen |
 | `python tools/probelauf.py reihe --ordner ORDNER [--bild PFAD] [--stunden N]` | alle Modelle in LM Studio nacheinander laden und testen, beide Denkstufen, Übersicht in `ORDNER/uebersicht.md`; schon getestete werden übersprungen, am Ende wird alles entladen |
@@ -210,6 +241,16 @@ src/lager/
   trash.py          Papierkorb: move_to_trash verschiebt nach <root>/_papierkorb/<Zeit>/<Pfad>;
                     entries, find_entry, restore_problem, restore; local_time für die Anzeige;
                     claim_stamp_folder, is_stamp, stamp_iso (Zeitpunkt-Ordner, auch für Vorschläge)
+  llm.py            LM Studio (OpenAI-kompatibel): LlmSettings.from_config, chat_json, LlmError;
+                    _post ist die einzige Netzwerk-Stelle (in Tests gesperrt); clean_text/list
+  assist.py         Hinweise der KI: SYSTEM, SCHEMA, classify, stage (für drafts.STAGES), clean
+  lmstudio.py       LM Studio steuern über `lms`: models, loaded, gpu_memory, gpu_ratio, overview,
+                    ensure_loaded (lädt mit passendem GPU-Anteil), unload; _run ist die einzige
+                    Stelle, die Programme startet (in Tests gesperrt)
+  websearch.py      SearXNG-Suche (search, check), Seiten lesen (fetch, html_to_text), keine Abrufe
+                    ins eigene Netz (check_public_url); _open ist die einzige Netz-Stelle
+  research.py       Recherche-Stufe: queries_for, Auswahl durch die KI, Datenblatt laden,
+                    Lesen mit Belegprüfung (verify), clean
   drafts.py         Vorschläge („Automatisch ergänzen“): create (Stand queued), process (Stufen aus
                     STAGES, Sperrdatei .in-arbeit), pending, process_pending, load, entries,
                     finish (Dateien ins neue Bauteil, Vorschlag weg), save (für die CLI),
@@ -230,7 +271,8 @@ src/lager/
     templates/      base, index, _results (Trefferliste), part, new, edit, rename, delete, trash,
                     draft („Vorschlag prüfen“), _drafts (Liste mit Stand, auch zum Nachladen),
                     _part_fields (Felder von new und draft), _source (Herkunft eines Werts),
-                    _subcategory, _icons (Symbole als SVG), labels, login
+                    ai_settings („KI und Websuche“), _subcategory, _icons (Symbole als SVG),
+                    labels, login
     static/         style.css, app.js (Suche beim Tippen, Unterkategorien, Hochladen mit
                     Fortschritt, Rückfrage vor dem Löschen, Ordner-Auswahl, Vorschläge nachladen)
 tests/
@@ -248,8 +290,11 @@ tests/
                          Knöpfe der Bauteilseite, Meldungen beim Hochladen, Ordner-Auswahl
   test_trash.py          Papierkorb: Inhalt, Wiederherstellen, Seiten, API, CLI
   test_drafts.py         Vorschläge: Kern, Vorbereiten und Arbeiter, Papierkorb, Seiten, API, CLI
+  test_assist.py         KI: Einstellungen, Anfrage, Fehlertexte, Stufe, Seite, API, CLI (mit Attrappe)
+  test_ki_einstellungen.py  Modellauswahl, GPU-Anteil, Laden über lms, config-Zeilen, Seite, lager ai
+  test_research.py       SearXNG, Seiten lesen, Belegprüfung, Recherche-Stufe, Abbrechen, Seite
 tools/
-  demo_server.py         Wegwerf-Lager mit Server für Sichtprüfungen im Browser (§7a)
+  demo_server.py         Wegwerf-Lager mit Server für Sichtprüfungen im Browser (§7a); --ki mit LM Studio
   probelauf.py           Probelauf für „Automatisch ergänzen“: Mouser und lokale Modelle (§9)
 lager/                   Beispiel-Lager (liegt im öffentlichen Repository)
 config.example.yaml      Vorlage (in Git): lager_root, server.host/port/public_url, write_token, file_kinds
@@ -289,6 +334,22 @@ config.yaml              Einstellungen dieses Rechners (nicht in Git, wird aus d
   (Sperre, nach 30 Minuten verfallen). draft.yaml wird in einem Schritt ersetzt, nie halb
   geschrieben. Format: KONZEPT.md §6d. Gespeichert wird nur, wenn der Vorschlag fertig ist,
   und nur auf der Seite oder mit `lager draft save`, nicht über die API.
+- **Hinweise der KI (D30):** Abschnitt `ai` in `draft.yaml` (`model`, `at`, `seconds`,
+  `search_terms`, `kind` part/module/generic, `main_chips`, `manufacturer`, `package`,
+  `description`, `confidence` high/medium/low, `note`). Nie ein Wert in `fields`; ins Feld
+  kommt ein Hinweis nur über einen Knopf, den Lukas drückt.
+- **Recherche (D32):** Abschnitt `research` in `draft.yaml` (`queries`, `hits`, `datasheet`
+  {url, file}, `read` [{url, title, accepted}], `rejected` [{field, value, url, reason}],
+  `note`) und `log` [{at, text}]. Ein Wert aus dem Netz kommt nur mit bestandener
+  Belegprüfung in `fields`, mit `source` {kind: web, url, quote}, und nie über einen
+  vorhandenen Wert. Gesperrte Abrufe: nicht http(s), Adressen im eigenen Netz.
+- **Stufen (drafts.STAGES):** Aufruf `stage(root, doc, cfg, step)`; `step(text)` schreibt den
+  Fortschritt und bricht mit `Cancelled` ab, wenn `.abbrechen` im Ordner liegt;
+  `step.folder` ist der Ordner des Vorschlags. Fehler mit `for_user = True` erscheinen so,
+  wie sie sind, als Grund am Vorschlag.
+- **KI-Einstellungen (D31):** `llm.model` (Standard Muse Glimmer), `llm.reasoning_effort`,
+  `llm.manage`, `llm.gpu_reserve_gb`, `llm.lms_path`, `websearch.searxng_url`. Geschrieben
+  wird nur die eine Zeile (`config.set_section_value`).
 - **Statische Dateien (D28):** `style.css` und `app.js` werden mit `?v=<Kennung des Inhalts>`
   eingebunden und mit `Cache-Control: no-cache` ausgeliefert. Symbole tragen Größe und Strich
   auch am SVG (Rückfall, falls eine alte `style.css` im Browser liegt).
@@ -340,8 +401,11 @@ config.yaml              Einstellungen dieses Rechners (nicht in Git, wird aus d
   (18 GB) passt nicht ganz in die 16 GB der Grafikkarte: laden mit
   `lms load meta/muse-glimmer -c 8192 --gpu 0.65 --ttl 3600`; der Anteil hängt vom freien
   Grafikspeicher ab (0.65 bis 0.82 in den Tests), `probelauf.py reihe` rechnet ihn selbst aus.
-  Nach einem Test wieder freigeben (`lms unload --all`, `lms server stop`), sonst bleibt die
-  Grafikkarte belegt.
+  Belegen andere Programme schon Grafikspeicher (am 27.11.: 2,3 GB), ist zu viel Anteil
+  schlechter als zu wenig: Mit `--gpu 0.75` wich das Modell in langsamen Speicher aus
+  (3,4 Tokens/s, 80 s je Vorschlag), mit `--gpu 0.6` war es doppelt so schnell. Vorher mit
+  `nvidia-smi` schauen. Nach einem Test wieder freigeben (`lms unload --all`,
+  `lms server stop`), sonst bleibt die Grafikkarte belegt.
 - **Denkende Modelle:** Muse Glimmer und Qwen denken vor der Antwort oft über 1000 Tokens lang.
   `max_tokens` großzügig setzen (4000), sonst bricht die Antwort ab und das JSON ist ungültig.
   `"reasoning_effort": "low"` in der Anfrage kürzt das Denken auf etwa ein Viertel; `"none"`
@@ -360,7 +424,15 @@ config.yaml              Einstellungen dieses Rechners (nicht in Git, wird aus d
   IP und Namensauflösung. Die Fixture `keine_fenster` (beide in `conftest.py`, für jeden Test)
   lässt jeden Test scheitern, der `dialogs._run_dialog` oder `dialogs.reveal` wirklich aufrufen
   würde. Wer sie braucht, ersetzt sie im Test durch eine Attrappe (Beispiel: Fixture `opened`
-  in `test_trash.py`).
+  in `test_trash.py`). Ebenso sperrt `kein_sprachmodell` den Weg zu LM Studio (`llm._post`),
+  das Starten von `lms`/nvidia-smi (`lmstudio._run`; `lms_path` gilt als nicht vorhanden) und
+  das Internet (`websearch._open`). Attrappen: `fake_lm` (test_assist.py), Fixture `lms`
+  (test_ki_einstellungen.py), Fixture `web` (test_research.py). Adressen in Tests als Zahl
+  (z. B. 93.184.216.34), sonst würde die Prüfung aufs eigene Netz einen Namen auflösen.
+- **Leere Formularfelder:** FastAPI ersetzt einen leeren Wert eines `Form(...)` mit Standard
+  durch den Standard. Deshalb heißt „Standard des Modells“ im Formular `standard`, nicht "".
+- **`lmstudio._loaded_here`** gilt nur im Server-Prozess (was dieser Server geladen hat und
+  wie viel Speicher vorher frei war). In Tests mit der Fixture `lms` zurückgesetzt.
 - **Explorer-Fenster kommen nicht nach vorn:** Windows lässt den Server (ein Programm im
   Hintergrund) kein Fenster vor den Browser holen. „Im Explorer öffnen“ öffnet das Fenster,
   es liegt aber oft dahinter; die Meldung sagt das. Das Ordner-Auswahlfenster ist davon nicht
@@ -420,8 +492,21 @@ Was sich bewährt hat:
 
 ## 8. Geprüft und nicht geprüft
 
-- **Geprüft:** `pytest` → 400 Tests bestehen (Kern 15, CLI 16, Index 26, Dateien 26, Server lesend
-  21, Server schreibend 32, Phase 2 19, Etiketten 90, Verwalten 79, Papierkorb 20, Vorschläge 56).
+- **Geprüft:** `pytest` → 473 Tests bestehen (Kern 15, CLI 16, Index 26, Dateien 26, Server lesend
+  21, Server schreibend 32, Phase 2 19, Etiketten 90, Verwalten 79, Papierkorb 20, Vorschläge 56,
+  KI 23, KI-Einstellungen 23, Recherche 27).
+- **Mit echtem LM Studio geprüft (2026-11-27, `--ki`, 375 px):** Ohne geladenes Modell lud der
+  Server Muse Glimmer selbst mit 65 % (Vorschlag samt Laden 40 s); die Seite „KI und
+  Websuche“ zeigte danach den richtigen Stand; Wechsel auf Gemma auf der Seite entlud Muse,
+  der nächste Vorschlag lud Gemma ganz auf die Grafikkarte (samt Laden 20 s). Danach alles
+  entladen und LM Studio gestoppt.
+- **Nicht mit echten Diensten geprüft:** die Recherche (SearXNG läuft nicht; nur Attrappen
+  für Suche, Seiten und KI), das Herunterladen echter Datenblätter.
+- **Mit echtem Modell geprüft für 0.9.0 (2026-11-27, Wegwerf-Lager mit `--ki`, 375 px):** drei
+  Bauteile im Hintergrund vorbereitet (Liste „wartet“ → „in Arbeit“ → „bereit zum Prüfen“),
+  Hinweise der KI auf der Prüfseite, Knopf übernimmt einen Suchbegriff als Bezeichnung und
+  blendet die alte Herkunft aus. Zeiten und Antworten in KONZEPT.md §6d. Danach Modell
+  entladen und LM-Studio-Server gestoppt.
 - **Im Browser geprüft nach Lukas' Rückmeldung (375 px, dunkel, Wegwerf-Lager):** drei Bauteile
   hintereinander eingegeben, nur getippt und Enter (das Feld behält den Fokus); Liste mit
   Stand, Zahl am Plus; ein künstlich zurückgehaltener Vorschlag stand auf „wartet“, nach dem
@@ -492,8 +577,10 @@ Lager oder ein neuer Wunsch zuerst anstößt.
   in der CLI). Nach einem Neustart macht der Arbeiter mit den wartenden weiter. Eine
   abgebrochene Bearbeitung beginnt erst nach 30 Minuten neu (Sperre verfällt); bei den
   heutigen Stufen dauert eine Bearbeitung Millisekunden, mit KI-Recherche später Minuten.
-- **Ein Vorschlag „in Arbeit“ lässt sich nicht verwerfen.** Ein Stopp-Knopf kommt mit der
-  KI-Recherche (Stufe 5).
+- **Ein Vorschlag „in Arbeit“ lässt sich nicht verwerfen,** nur abbrechen; „Abbrechen“ wirkt
+  nach dem laufenden Schritt (eine Anfrage an die KI läuft zu Ende).
+- **Die Recherche liest keine PDFs** (kein PDF-Leser im Projekt) und viele Händlerseiten
+  sperren automatische Abrufe; dann bleibt es beim geladenen Datenblatt.
 
 ## 9. Nächste Schritte
 
@@ -502,12 +589,14 @@ man erkennt, dass er fertig ist.
 
 1. **Automatisch ergänzen weiterbauen** (KONZEPT.md §6d). Stand:
 
-   - **Schritt 1, Grundgerüst „Vorschlag“: fertig** (0.8.0). Jeder weitere Schritt füllt
-     `draft.yaml` (Werte mit `source`, Dateien in den Ordner des Vorschlags); Seite, Speichern
-     und Verwerfen sind schon da.
+   - **Schritt 1, Grundgerüst „Vorschlag“: fertig** (0.8.0). Jeder weitere Schritt ist eine
+     Stufe in `drafts.STAGES` und füllt `draft.yaml` (Werte mit `source`, Dateien in den
+     Ordner des Vorschlags); Seite, Speichern und Verwerfen sind schon da.
+   - **Schritt 3, Hinweise der KI: fertig** (0.9.0).
    - **Mouser:** Schlüssel eingetragen (lokale `config.yaml`), am 26. und 27.11. noch nicht von
      Mouser freigegeben (Antwort „Invalid unique identifier“). Wieder prüfen mit
-     `python tools/probelauf.py mouser`.
+     `python tools/probelauf.py mouser`. Lukas hat Mouser am 27.11. zurückgestellt und möchte
+     mehrere Quellen; Vorschläge (DigiKey, TME, Farnell) in KONZEPT.md §6d „Datenquellen“.
    - **Modelle: getestet** in der Nacht vom 26. auf den 27.11. (Gemma 4 12B, Muse Glimmer,
      Qwen 3.8 27B, je zwei Denkstufen). Tabelle und Beobachtungen in KONZEPT.md §6d. Kurz: alle
      belegen sauber und finden mit Suche das Hersteller-Datenblatt; Gemma ist fünfmal so
@@ -516,13 +605,19 @@ man erkennt, dass er fertig ist.
      Die Rohberichte lagen nur im Scratchpad der Sitzung; ein neu geladenes Modell lässt sich
      mit `probelauf.py reihe` nachtesten.
 
-   **Als Nächstes, nach Absprache mit Lukas:** Schritt 2 (Mouser), sobald der Schlüssel
-   freigegeben ist und `probelauf.py mouser` Trefferlisten zeigt. Bis dahin lässt sich
-   Schritt 3 (Suchbegriffe durch die KI) vorziehen, wenn Lukas das Modell bestätigt hat.
-   Vor Schritt 2 klären: Bleibt die Herkunft beim gespeicherten Bauteil (KONZEPT.md §6d,
-   „Offen für Schritt 2“)? Fertig ist jeder Schritt mit Tests, Prüfung im Browser und Doku.
-2. **Rückmeldung von Lukas zu 0.7.0 und 0.8.0 einarbeiten,** sobald er die Knöpfe, den
-   Papierkorb und „Automatisch ergänzen“ an seinem Lager benutzt hat.
+   **Als Nächstes, nach Absprache mit Lukas:**
+   - **SearXNG in Betrieb nehmen** (Lukas entscheidet, wie: WSL mit Docker auf diesem PC, der
+     spätere Linux-Rechner, oder ein Versuch ohne Docker). In ihrer settings.yml `formats:
+     [html, json]` freischalten, Adresse unter „KI und Websuche“ eintragen. Dann die Recherche
+     mit echten Bauteilen prüfen (IRLZ44N, TP4056-Modul, HW-130) und nachschärfen.
+   - **PDF-Leser** (z. B. `pypdf`, neues Paket: Lukas fragen), damit Werte auch aus dem
+     Datenblatt belegt werden können.
+   - **Händler anbinden (Schritt 2)**, sobald Lukas Schlüssel hat (DigiKey später). Jede
+     Quelle als eigene Stufe mit Herkunft; Schlüssel nur in der lokalen `config.yaml`.
+     Vorher klären: Bleibt die Herkunft beim gespeicherten Bauteil (KONZEPT.md §6d)?
+   Fertig ist jeder Schritt mit Tests, Prüfung im Browser (und mit echten Diensten) und Doku.
+2. **Rückmeldung von Lukas zu 0.7.0 bis 0.9.0 einarbeiten,** sobald er die Knöpfe, den
+   Papierkorb und „Automatisch ergänzen“ mit KI an seinem Lager benutzt hat.
 3. **Nur falls Lukas es möchte: endgültig löschen im Programm** (einzelne Einträge oder den
    ganzen Papierkorb). Nicht umkehrbar: nur mit ausdrücklicher Bestätigung auf einer eigenen
    Seite. Bis dahin geht es bewusst nur im Explorer (D22).
@@ -548,11 +643,11 @@ man erkennt, dass er fertig ist.
 - **Test-Bauteile im Beispiel-Lager:** Unter `lager/microcontroller/` liegen drei Bauteile aus
   Lukas' Test, eines mit einem Datenblatt eines Herstellers. Sie sind nicht eingecheckt. Sollen
   sie ins Beispiel-Lager oder wieder weg?
-- **Automatisch ergänzen** (KONZEPT.md §6d): Woher kommt die Websuche für die Recherche
-  (eigene Suchmaschine SearXNG oder Such-Schnittstelle mit Schlüssel)? KiCad-Dateien von LCSC
-  (`easyeda2kicad`, nur privat) nutzen? Modell: Empfehlung nach dem Vergleich ist Muse Glimmer
-  mit Denkstufe „niedrig“ (KONZEPT.md §6d), einverstanden? Soll die Herkunft (z. B.
-  Datenblatt-Link, Mouser-Nummer) beim gespeicherten Bauteil in der `part.yaml` bleiben?
+- **Automatisch ergänzen** (KONZEPT.md §6d): Wie soll SearXNG laufen (WSL mit Docker, Linux-
+  Rechner, Versuch ohne Docker)? Darf `pypdf` als PDF-Leser dazukommen? Welche
+  Händler-Schlüssel später (DigiKey)? KiCad-Dateien von LCSC (`easyeda2kicad`, nur privat)
+  nutzen? Soll die Herkunft (z. B. Datenblatt-Link) beim gespeicherten Bauteil in der
+  `part.yaml` bleiben?
 - Soll das Gerät im Router nach dem Dienst heißen (z. B. `lager`), bevor viele Etiketten
   gedruckt werden?
 - Soll der Server dauerhaft im WLAN lauschen (`server.host: "0.0.0.0"` in der `config.yaml`)?

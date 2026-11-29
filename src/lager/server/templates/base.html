@@ -56,6 +56,7 @@
     {% if vorschlaege_bereit %}
     <p><a href="/neu#vorschlaege">Vorschläge</a> · {{ vorschlaege_bereit }} bereit zum Prüfen</p>
     {% endif %}
+    <p><a href="/einstellungen/ki">KI und Websuche</a></p>
     {% if not schreibschutz %}
     <form action="/index/rebuild" method="post">
       <button type="submit" class="quiet">Ordner neu einlesen</button>
