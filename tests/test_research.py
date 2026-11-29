@@ -187,6 +187,84 @@ def test_zu_grosse_oder_falsche_dateien(monkeypatch):
         websearch.fetch(PDF)
 
 
+def make_pdf(lines: list[str]) -> bytes:
+    """Ein kleines, echtes PDF mit Textzeilen (nur ASCII), wie ein einfaches Datenblatt."""
+    text = "BT /F1 12 Tf 72 720 Td 14 TL " + " ".join(
+        "(" + line.replace("(", r"\(").replace(")", r"\)") + ") Tj T*" for line in lines
+    ) + " ET"
+    objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+        "/Resources << /Font << /F1 5 0 R >> >> >>",
+        f"<< /Length {len(text)} >>\nstream\n{text}\nendstream",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out, offsets = b"%PDF-1.4\n", []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n{body}\nendobj\n".encode("latin-1")
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    out += b"".join(f"{o:010d} 00000 n \n".encode() for o in offsets)
+    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return out
+
+
+DATASHEET = make_pdf(["IRLZ44NPbF", "Infineon Technologies", "HEXFET Power MOSFET", "VDSS = 55V"])
+
+
+def test_pdf_wird_gelesen():
+    title, text = websearch.pdf_to_text(DATASHEET)
+    assert "Infineon Technologies" in text and "HEXFET Power MOSFET" in text
+    assert websearch.pdf_to_text(b"%PDF-1.4 kaputt") == ("", "")
+
+
+def test_pdf_laden_mit_text(monkeypatch):
+    monkeypatch.setattr(websearch, "_open", lambda url, timeout, accept: FakeResponse(DATASHEET, "application/pdf", PDF))
+    page = websearch.fetch(PDF)
+    assert page.kind == "pdf" and page.data == DATASHEET
+    assert "HEXFET Power MOSFET" in page.text
+
+
+def test_recherche_belegt_aus_dem_datenblatt(lager_voll, monkeypatch, web):
+    pdf_text = websearch.pdf_to_text(DATASHEET)[1]
+
+    def fetch(url):
+        if url == PDF:
+            return websearch.Page(url, "pdf", "", pdf_text, DATASHEET)
+        title, text = websearch.html_to_text(HTML)
+        return websearch.Page(url, "html", title, text, b"")
+
+    monkeypatch.setattr(websearch, "fetch", fetch)
+    calls = []
+    fake_llm(monkeypatch, dict(ANSWERS, angaben={
+        "passt": True,
+        "hersteller": {"wert": "Infineon Technologies", "beleg": "Infineon Technologies"},
+        "beschreibung": {"wert": "HEXFET Power MOSFET", "beleg": "HEXFET Power MOSFET"},
+    }), calls)
+    draft = drafts.create(lager_voll, "irlz44 mosfet")
+    drafts.process(lager_voll, draft.id, CFG)
+
+    ready = drafts.load(lager_voll, draft.id)
+    # Das Datenblatt wird zuerst gelesen; seine Belege gelten.
+    assert ready.source("manufacturer") == {"kind": "web", "url": PDF, "quote": "Infineon Technologies"}
+    assert (ready.value("name"), ready.source("name")["url"]) == ("HEXFET Power MOSFET", PDF)
+    assert [r["url"] for r in ready.research["read"]] == [PDF, PAGE]
+    assert ready.research["read"][0]["accepted"] == ["manufacturer", "name"]
+    # Die Seite danach liefert keinen Beleg (steht dort nicht), überschreibt aber auch nichts.
+    assert [name for name, _ in calls] == ["einordnung", "quellen", "angaben", "angaben"]
+
+
+def test_eingescanntes_datenblatt(lager_voll, monkeypatch, web):
+    fake_llm(monkeypatch, ANSWERS)
+    draft = drafts.create(lager_voll, "irlz44 mosfet")
+    drafts.process(lager_voll, draft.id, CFG)  # die Attrappe liefert ein PDF ohne Text
+    ready = drafts.load(lager_voll, draft.id)
+    assert ready.research["datasheet"]["file"] == "irlz44npbf.pdf"
+    assert any("keinen lesbaren Text" in e["text"] for e in ready.log)
+
+
 # ------------------------------------------------------------------ Belegprüfung
 
 

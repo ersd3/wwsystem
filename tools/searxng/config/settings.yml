@@ -1,0 +1,17 @@
+# Einstellungen der eigenen SearXNG fürs Lager. Alles Übrige sind die Standardwerte von SearXNG.
+use_default_settings: true
+
+general:
+  instance_name: "Lager-Suche"
+
+server:
+  # Läuft nur für dieses Programm auf diesem Rechner: keine Bremse für viele Anfragen,
+  # kein Bild-Proxy. Der geheime Schlüssel kommt aus SEARXNG_SECRET (.env).
+  limiter: false
+  image_proxy: false
+
+search:
+  # json ist für das Lager nötig (Abfragen aus websearch.py); html für den Browser.
+  formats:
+    - html
+    - json

@@ -10,8 +10,8 @@ Ablauf je Vorschlag:
    Seite vorkommt und der Wert in der Textstelle. Sonst steht er unter „nicht übernommen“.
    Felder, die schon einen Wert haben (etwa aus der Eingabe), bleiben, wie sie sind.
 
-Gefüllt werden bisher Hersteller und Beschreibung. PDF-Text wird noch nicht gelesen (dafür
-fehlt ein PDF-Leser); das Datenblatt liegt aber als Datei im Vorschlag.
+Gefüllt werden bisher Hersteller und Beschreibung. Das Datenblatt (PDF, erste Seiten über
+pypdf) wird zuerst gelesen; eingescannte PDFs ohne Text bringen keine Belege.
 """
 from __future__ import annotations
 
@@ -243,6 +243,7 @@ def stage(root: Path, doc: dict, cfg: dict, step) -> None:
     step(f"Die KI wählt aus {len(hits)} Treffern Datenblatt und Quellen …")
     datasheet, sources = _pick(settings, doc, hits)
     to_read = [hits[n] for n in sources]
+    loaded: dict[str, websearch.Page] = {}  # schon geladene Seiten (das Datenblatt)
 
     if datasheet >= 0:
         hit = hits[datasheet]
@@ -258,17 +259,24 @@ def stage(root: Path, doc: dict, cfg: dict, step) -> None:
             files = doc.setdefault("files", [])
             files.append({"path": name, "source": {"kind": "web", "url": hit.url}})
             result["datasheet"] = {"url": hit.url, "file": name}
-        elif page is not None and all(hit.url != h.url for h in to_read):
-            to_read.append(hit)  # keine PDF, sondern eine Seite: dann lesen
+        if page is not None:
+            # Das Datenblatt (oder die Seite an seiner Stelle) wird zuerst gelesen: Es ist die
+            # verlässlichste Quelle. Ein PDF ohne Text (eingescannt) bringt keine Belege.
+            loaded[hit.url] = page
+            to_read = [hit] + [h for h in to_read if h.url != hit.url]
+            if page.kind == "pdf" and not page.text.strip():
+                step("Das Datenblatt enthält keinen lesbaren Text (vermutlich eingescannt).")
 
     fields = doc.setdefault("fields", {})
     for hit in to_read[: MAX_SOURCES + 1]:
         step(f"Die KI liest: {hit.url}")
-        try:
-            page = websearch.fetch(hit.url)
-        except websearch.WebError as e:
-            step(f"Nicht geladen: {hit.url} ({e})")
-            continue
+        page = loaded.get(hit.url)
+        if page is None:
+            try:
+                page = websearch.fetch(hit.url)
+            except websearch.WebError as e:
+                step(f"Nicht geladen: {hit.url} ({e})")
+                continue
         if not page.text.strip():
             continue
         answer = _read(settings, doc, page)

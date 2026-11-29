@@ -1,11 +1,11 @@
 # HANDOVER — Bauteile-Lagersystem „Lager“
 
-**Stand:** 2026-11-27, Version 0.9.0
+**Stand:** 2026-11-29, Version 0.9.1
 **Zuletzt bearbeitet von:** Claude Opus 5.5 (Claude Code), vorher Claude Fable 5.2
 **Vorgeschichte:** begonnen von einem lokalen LM-Studio-Agenten am 2026-11-11; die ganze Historie steht in Git.
 
 Dieses Dokument beschreibt den aktuellen Zustand. Regeln und Befehle in Kurzform stehen in
-[CLAUDE.md](CLAUDE.md), Konzept und Entscheidungen (D1–D32) in [KONZEPT.md](KONZEPT.md).
+[CLAUDE.md](CLAUDE.md), Konzept und Entscheidungen (D1–D33) in [KONZEPT.md](KONZEPT.md).
 
 ---
 
@@ -168,6 +168,10 @@ lassen, (B) KiCad-Dateien als Bibliothek bereitstellen.
     `lager ai searxng`.
   - **Fortschritt und Abbrechen:** Jede Stufe meldet Schritte (`log` in `draft.yaml`), die
     wartende Seite zeigt sie; „Vorbereiten abbrechen“ bzw. `lager draft cancel`.
+- **0.9.1 (2026-11-29, Freigabe von Lukas):** PDF-Leser `pypdf` (neue Abhängigkeit): die
+  Recherche liest das geladene Datenblatt (erste 6 Seiten) zuerst, mit Belegprüfung.
+  SearXNG mit Docker vorbereitet (`tools/searxng/`, `tools/searxng.py`, §4a); in Betrieb,
+  sobald Lukas WSL und Docker Desktop installiert hat. Grenzen der Recherche in KONZEPT.md §6d.
 
 ## 3. Arbeitsregeln
 
@@ -224,6 +228,23 @@ Python 3.14 ist für das Benutzerkonto installiert. Das venv liegt in `.venv` (n
 | `lager serve [--host H] [--port P]` | Web-Server starten; fürs Handy `--host 0.0.0.0` |
 
 Jeder Befehl kennt `--json`. Fehler: Exit-Code ungleich 0 und deutsche Meldung auf stderr.
+
+## 4a. SearXNG einrichten (Websuche für die Recherche, Docker)
+
+Einmalig, von Lukas selbst (braucht Admin-Rechte, einen Neustart und das Bestätigen der
+Nutzungsbedingungen von Docker Desktop, für private Nutzung kostenlos):
+
+1. PowerShell **als Administrator**: `wsl --install`, danach Windows neu starten.
+2. Docker Desktop installieren: `winget install -e --id Docker.DockerDesktop` (oder von
+   docker.com), starten, Bedingungen bestätigen; WSL-2 als Grundlage lassen.
+3. Im Projektordner: `.venv\Scripts\python.exe tools\searxng.py start`. Legt beim ersten Mal
+   `tools/searxng/.env` mit einem geheimen Schlüssel an (nicht in Git), lädt das Abbild
+   `searxng/searxng`, startet den Container `lager-searxng` auf `127.0.0.1:8888`, prüft die
+   Suche und trägt `websearch.searxng_url` in `config.yaml` ein.
+
+Danach: `tools/searxng.py status` (läuft, sucht?), `tools/searxng.py stop`. Der Container
+startet mit Docker Desktop von selbst wieder. Läuft der Lager-Server schon, ihn neu starten
+oder die Adresse unter „KI und Websuche“ speichern.
 
 ## 5. Aufbau des Codes
 
@@ -296,6 +317,8 @@ tests/
 tools/
   demo_server.py         Wegwerf-Lager mit Server für Sichtprüfungen im Browser (§7a); --ki mit LM Studio
   probelauf.py           Probelauf für „Automatisch ergänzen“: Mouser und lokale Modelle (§9)
+  searxng.py             SearXNG mit Docker starten, prüfen, eintragen, stoppen (§4a)
+  searxng/               docker-compose.yml, config/settings.yml; .env (Schlüssel) bleibt lokal
 lager/                   Beispiel-Lager (liegt im öffentlichen Repository)
 config.example.yaml      Vorlage (in Git): lager_root, server.host/port/public_url, write_token, file_kinds
 config.yaml              Einstellungen dieses Rechners (nicht in Git, wird aus der Vorlage angelegt)
@@ -492,16 +515,18 @@ Was sich bewährt hat:
 
 ## 8. Geprüft und nicht geprüft
 
-- **Geprüft:** `pytest` → 473 Tests bestehen (Kern 15, CLI 16, Index 26, Dateien 26, Server lesend
+- **Geprüft:** `pytest` → 477 Tests bestehen (Kern 15, CLI 16, Index 26, Dateien 26, Server lesend
   21, Server schreibend 32, Phase 2 19, Etiketten 90, Verwalten 79, Papierkorb 20, Vorschläge 56,
-  KI 23, KI-Einstellungen 23, Recherche 27).
+  KI 23, KI-Einstellungen 23, Recherche 31). Das PDF-Lesen wird mit einem im Test erzeugten
+  echten PDF geprüft. `tools/searxng.py` nur ohne Docker ausprobiert (klare Meldung).
 - **Mit echtem LM Studio geprüft (2026-11-27, `--ki`, 375 px):** Ohne geladenes Modell lud der
   Server Muse Glimmer selbst mit 65 % (Vorschlag samt Laden 40 s); die Seite „KI und
   Websuche“ zeigte danach den richtigen Stand; Wechsel auf Gemma auf der Seite entlud Muse,
   der nächste Vorschlag lud Gemma ganz auf die Grafikkarte (samt Laden 20 s). Danach alles
   entladen und LM Studio gestoppt.
 - **Nicht mit echten Diensten geprüft:** die Recherche (SearXNG läuft nicht; nur Attrappen
-  für Suche, Seiten und KI), das Herunterladen echter Datenblätter.
+  für Suche, Seiten und KI), das Herunterladen und Lesen echter Datenblätter, der Start von
+  SearXNG mit Docker.
 - **Mit echtem Modell geprüft für 0.9.0 (2026-11-27, Wegwerf-Lager mit `--ki`, 375 px):** drei
   Bauteile im Hintergrund vorbereitet (Liste „wartet“ → „in Arbeit“ → „bereit zum Prüfen“),
   Hinweise der KI auf der Prüfseite, Knopf übernimmt einen Suchbegriff als Bezeichnung und
@@ -579,8 +604,9 @@ Lager oder ein neuer Wunsch zuerst anstößt.
   heutigen Stufen dauert eine Bearbeitung Millisekunden, mit KI-Recherche später Minuten.
 - **Ein Vorschlag „in Arbeit“ lässt sich nicht verwerfen,** nur abbrechen; „Abbrechen“ wirkt
   nach dem laufenden Schritt (eine Anfrage an die KI läuft zu Ende).
-- **Die Recherche liest keine PDFs** (kein PDF-Leser im Projekt) und viele Händlerseiten
-  sperren automatische Abrufe; dann bleibt es beim geladenen Datenblatt.
+- **Grenzen der Recherche:** ausführlich in KONZEPT.md §6d „Grenzen der Recherche“ (nur
+  Hersteller und Beschreibung, nur wörtliche Belege, ersten 6 PDF-Seiten, keine
+  Texterkennung, gesperrte Händlerseiten, Wahl des Datenblatts durch die KI).
 
 ## 9. Nächste Schritte
 
@@ -606,12 +632,10 @@ man erkennt, dass er fertig ist.
      mit `probelauf.py reihe` nachtesten.
 
    **Als Nächstes, nach Absprache mit Lukas:**
-   - **SearXNG in Betrieb nehmen** (Lukas entscheidet, wie: WSL mit Docker auf diesem PC, der
-     spätere Linux-Rechner, oder ein Versuch ohne Docker). In ihrer settings.yml `formats:
-     [html, json]` freischalten, Adresse unter „KI und Websuche“ eintragen. Dann die Recherche
-     mit echten Bauteilen prüfen (IRLZ44N, TP4056-Modul, HW-130) und nachschärfen.
-   - **PDF-Leser** (z. B. `pypdf`, neues Paket: Lukas fragen), damit Werte auch aus dem
-     Datenblatt belegt werden können.
+   - **SearXNG in Betrieb nehmen** (mit Docker, Entscheidung von Lukas): Lukas installiert WSL
+     und Docker Desktop (§4a), dann `tools/searxng.py start`. Danach die Recherche mit echten
+     Bauteilen prüfen (IRLZ44N, TP4056-Modul, HW-130) und nachschärfen. PDF-Leser ist seit
+     0.9.1 drin.
    - **Händler anbinden (Schritt 2)**, sobald Lukas Schlüssel hat (DigiKey später). Jede
      Quelle als eigene Stufe mit Herkunft; Schlüssel nur in der lokalen `config.yaml`.
      Vorher klären: Bleibt die Herkunft beim gespeicherten Bauteil (KONZEPT.md §6d)?
@@ -643,9 +667,7 @@ man erkennt, dass er fertig ist.
 - **Test-Bauteile im Beispiel-Lager:** Unter `lager/microcontroller/` liegen drei Bauteile aus
   Lukas' Test, eines mit einem Datenblatt eines Herstellers. Sie sind nicht eingecheckt. Sollen
   sie ins Beispiel-Lager oder wieder weg?
-- **Automatisch ergänzen** (KONZEPT.md §6d): Wie soll SearXNG laufen (WSL mit Docker, Linux-
-  Rechner, Versuch ohne Docker)? Darf `pypdf` als PDF-Leser dazukommen? Welche
-  Händler-Schlüssel später (DigiKey)? KiCad-Dateien von LCSC (`easyeda2kicad`, nur privat)
+- **Automatisch ergänzen** (KONZEPT.md §6d): Welche Händler-Schlüssel später (DigiKey)? KiCad-Dateien von LCSC (`easyeda2kicad`, nur privat)
   nutzen? Soll die Herkunft (z. B. Datenblatt-Link) beim gespeicherten Bauteil in der
   `part.yaml` bleiben?
 - Soll das Gerät im Router nach dem Dienst heißen (z. B. `lager`), bevor viele Etiketten

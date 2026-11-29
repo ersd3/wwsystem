@@ -1,0 +1,4 @@
+# Lokal: geheimer Schlüssel und alles, was der Container selbst in config/ anlegt.
+.env
+config/*
+!config/settings.yml

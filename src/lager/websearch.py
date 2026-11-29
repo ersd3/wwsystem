@@ -12,6 +12,7 @@ Alle Netzwerkzugriffe laufen über `_open`; die Tests ersetzen nur diese Funktio
 """
 from __future__ import annotations
 
+import io
 import ipaddress
 import json
 import re
@@ -21,6 +22,8 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from html.parser import HTMLParser
+
+from pypdf import PdfReader
 
 from . import __version__
 from .config import set_section_value
@@ -50,7 +53,7 @@ class Page:
     url: str  # nach Weiterleitungen
     kind: str  # "html", "pdf" oder "text"
     title: str
-    text: str  # lesbarer Text (bei PDF leer: es gibt noch keinen PDF-Leser)
+    text: str  # lesbarer Text (bei PDF die ersten Seiten, siehe pdf_to_text)
     data: bytes  # Inhalt (für PDF zum Speichern)
 
 
@@ -208,6 +211,30 @@ def html_to_text(html: str) -> tuple[str, str]:
     return " ".join("".join(parser.title).split()), text
 
 
+PDF_PAGES = 6  # Hersteller und Art stehen auf den ersten Seiten eines Datenblatts
+
+
+def pdf_to_text(data: bytes, max_pages: int = PDF_PAGES) -> tuple[str, str]:
+    """(Titel, Text der ersten Seiten) eines PDF; leer, wenn es sich nicht lesen lässt.
+
+    Manche Datenblätter sind eingescannte Bilder ohne Text; dann bleibt der Text leer und es
+    gibt nichts zu belegen (eine Texterkennung gibt es nicht).
+    """
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        title = str((reader.metadata or {}).get("/Title") or "") if reader.metadata else ""
+        parts = []
+        for page in reader.pages[:max_pages]:
+            try:
+                parts.append(page.extract_text() or "")
+            except Exception:  # noqa: BLE001 - eine kaputte Seite: die anderen trotzdem lesen
+                continue
+    except Exception:  # noqa: BLE001 - verschlüsselt, kaputt oder kein echtes PDF
+        return "", ""
+    lines = (" ".join(line.split()) for line in "\n".join(parts).splitlines())
+    return " ".join(title.split()), "\n".join(line for line in lines if line)
+
+
 def fetch(url: str) -> Page:
     """Lädt eine Seite oder ein PDF (mit Größengrenze); WebError bei Problemen."""
     check_public_url(url)
@@ -227,7 +254,8 @@ def fetch(url: str) -> Page:
     if is_pdf or data[:5] == b"%PDF-":
         if data[:5] != b"%PDF-":
             raise WebError("Die Datei ist kein PDF.")
-        return Page(final_url, "pdf", "", "", data)
+        title, text = pdf_to_text(data)
+        return Page(final_url, "pdf", title, text, data)
     charset = re.search(r"charset=([\w-]+)", ctype)
     try:
         text = data.decode(charset.group(1) if charset else "utf-8", "replace")

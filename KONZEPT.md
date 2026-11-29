@@ -1,6 +1,6 @@
 # Konzept — Bauteile-Lagersystem ("Lager")
 
-Stand: 2026-11-27 · Version 0.9.0 · Status: Phase 0.1, 0.2, 1, 2 und 3a (QR-Etiketten) umgesetzt, dazu Verwalten mit Papierkorb und für Automatisch ergänzen das Grundgerüst „Vorschlag“ (im Hintergrund) und die Hinweise der KI; von Lukas am Handy geprüft (Seiten, PDF öffnen, QR-Code lesen) und am PC (Umbenennen, Löschen) · Als Nächstes: SearXNG in Betrieb nehmen, dann Recherche mit echten Treffern prüfen (§6d) · Stand je Phase: §10
+Stand: 2026-11-29 · Version 0.9.1 · Status: Phase 0.1, 0.2, 1, 2 und 3a (QR-Etiketten) umgesetzt, dazu Verwalten mit Papierkorb und für Automatisch ergänzen das Grundgerüst „Vorschlag“ (im Hintergrund) und die Hinweise der KI; von Lukas am Handy geprüft (Seiten, PDF öffnen, QR-Code lesen) und am PC (Umbenennen, Löschen) · Als Nächstes: SearXNG in Betrieb nehmen, dann Recherche mit echten Treffern prüfen (§6d) · Stand je Phase: §10
 
 ## 1. Ziel
 
@@ -485,8 +485,12 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
 
 - **Websuche:** eigene SearXNG (Wunsch von Lukas), Adresse auf der Seite „KI und Websuche“
   bzw. `lager ai searxng <Adresse>` (`websearch.searxng_url`). Die Seite prüft, ob sie sucht.
-  **Noch nicht in Betrieb:** Auf Lukas' PC gibt es weder Docker noch WSL; SearXNG läuft unter
-  Windows nicht offiziell (siehe „Später zu entscheiden“).
+  **Betrieb mit Docker** (Entscheidung von Lukas, 2026-11-29): `tools/searxng/` enthält
+  `docker-compose.yml` (nur 127.0.0.1:8888) und `config/settings.yml` (json freigeschaltet,
+  keine Bremse); `tools/searxng.py start` legt einen geheimen Schlüssel in `.env` an (nicht in
+  Git), startet den Container, prüft die Suche und trägt die Adresse in `config.yaml` ein.
+  **Noch nicht in Betrieb:** WSL und Docker Desktop installiert Lukas selbst (Admin-Rechte,
+  Neustart, Nutzungsbedingungen; Anleitung in HANDOVER.md §4a).
 - **Ablauf je Vorschlag** (`research.py`, nach den Hinweisen der KI): bis zu drei Suchanfragen
   („<Suchbegriff> datasheet“, die Eingabe, bei Modulen der Hauptchip); die KI wählt aus der
   nummerierten Trefferliste das Datenblatt und bis zu drei Seiten (nur Nummern, keine
@@ -502,9 +506,32 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
 - **Fortschritt und Abbrechen:** Jede Stufe meldet ihre Schritte; die wartende Seite zeigt die
   letzten acht. „Vorbereiten abbrechen“ (Seite) bzw. `lager draft cancel` hört nach dem
   laufenden Schritt auf; danach lässt sich der Vorschlag von Hand ergänzen.
-- **Grenzen der ersten Fassung:** PDF-Text wird nicht gelesen (es gibt im Projekt keinen
-  PDF-Leser); Werte kommen nur aus Webseiten. Viele Händlerseiten sperren automatische
-  Abrufe; dann bleibt es beim Datenblatt.
+- **Datenblätter lesen (0.9.1, Freigabe von Lukas für `pypdf`, 2026-11-29):** Der Text der
+  ersten sechs Seiten eines PDF wird gelesen; das geladene Datenblatt wird als erste Quelle
+  gelesen, mit derselben Belegprüfung. Eingescannte PDFs ohne Text bringen keine Belege
+  (Hinweis im Fortschritt).
+- **Grenzen** (ausführlich für Lukas am 2026-11-29 erklärt): siehe „Grenzen der Recherche“.
+
+**Grenzen der Recherche**
+
+1. Gefüllt werden nur Hersteller und Beschreibung, dazu das Datenblatt als Datei. Kennwerte
+   (Spannung, Strom, Gehäuse …) haben in der `part.yaml` noch keine Felder.
+2. Nur was wörtlich in einer geladenen Quelle steht, wird übernommen. Steht ein Wert nur
+   sinngemäß da oder verteilt auf mehrere Stellen, fällt er durch („nicht übernommen“).
+3. Gelesen werden die ersten 6 Seiten eines PDF und die ersten 6000 Zeichen je Quelle, höchstens
+   vier Quellen je Bauteil. Was weiter hinten steht, sieht die KI nicht.
+4. Eingescannte PDFs und Bilder liefern keinen Text (keine Texterkennung).
+5. Viele Händler- und Herstellerseiten sperren automatische Abrufe oder laden ihre Inhalte erst
+   per JavaScript; dann ist die Seite leer oder nicht ladbar.
+6. Die KI wählt die Quellen. Sie kann ein falsches Datenblatt wählen (ähnliche Teilenummer);
+   die Belegprüfung schützt die Werte, nicht die Wahl des PDFs. Darum prüft Lukas das
+   Datenblatt vor dem Speichern (Link auf der Prüfseite).
+7. No-Name-Module (AliExpress, Amazon) haben oft kein Datenblatt; dann findet die Suche
+   höchstens Shop- oder Forenseiten, und die Werte bleiben leer.
+8. Tempo: mit Muse Glimmer etwa 2–4 Minuten je Bauteil (vier bis sechs KI-Anfragen), mit
+   Gemma etwa eine Minute; nacheinander, nicht gleichzeitig.
+9. Die Ergebnisse hängen von SearXNG ab: Sie fragt öffentliche Suchmaschinen, die automatische
+   Anfragen zeitweise drosseln oder sperren können.
 
 **Datenquellen (Recherche vom 2026-11-27, Wunsch von Lukas: nicht nur ein Händler)**
 
@@ -530,11 +557,9 @@ Lukas bekommt gerade keinen Schlüssel (2026-11-27).
 `llm.manage` (Server lädt Modelle selbst, Standard ja), `llm.gpu_reserve_gb` (2,5),
 `llm.lms_path` (falls `lms` woanders liegt), `websearch.searxng_url`.
 
-**Später zu entscheiden:** wie SearXNG laufen soll (WSL mit Docker auf diesem PC, der spätere
-Linux-Rechner, oder ein Versuch ohne Docker unter Windows, der offiziell nicht unterstützt
-ist); ob ein PDF-Leser dazukommt (z. B. das Paket `pypdf`), damit Werte auch aus Datenblättern
-belegt werden können; welche Händler-Schlüssel Lukas beantragt; ob KiCad-Dateien von LCSC
-(`easyeda2kicad`) genutzt werden (nur privat).
+**Später zu entscheiden:** welche Händler-Schlüssel Lukas beantragt (DigiKey später); ob
+KiCad-Dateien von LCSC (`easyeda2kicad`) genutzt werden (nur privat); ob Kennwerte eigene
+Felder bekommen. Entschieden am 2026-11-29: SearXNG mit Docker auf diesem PC, PDF-Leser `pypdf`.
 
 **Bewusst nicht:** Meta Muse (Cloud-Agent): in der EU nicht verfügbar, läuft in Metas
 Rechenzentrum und erreicht das Heimnetz nicht. LM Studio Bionic ist als Steuerpult am PC
@@ -880,3 +905,4 @@ Symbole erscheinen direkt in KiCad.
 | D30 | 2026-11-27 | Hinweise der KI (Schritt 3): Suchbegriffe und Einordnung vom lokalen Modell, gespeichert im Abschnitt `ai` von `draft.yaml`, angezeigt als Hinweis ohne Beleg; sie füllen keine Felder, Lukas übernimmt einzelne per Knopf. KI nicht eingerichtet = Hinweis, KI nicht erreichbar = Stand „Fehler“ mit „Erneut vorbereiten“. Anbindung nur mit der Standardbibliothek (`llm.py`), Denkstufe standardmäßig `low`. Mouser zurückgestellt; mehrere Händler als Quellen statt nur einer (Wunsch von Lukas, s. §6d „Datenquellen“) |
 | D31 | 2026-11-27 | Modellauswahl für alle auf der Seite „KI und Websuche“ (und `lager ai use`), Standard Muse Glimmer; gespeichert in `config.yaml`, gilt sofort. Der Server lädt das Modell selbst über `lms` und wählt den Anteil auf der Grafikkarte nach dem freien Speicher (Reserve 2,5 GB, sonst weicht ein zu großer Anteil in langsamen Speicher aus); beim Wechsel wird das alte Modell entladen. Wunsch von Lukas |
 | D32 | 2026-11-27 | Recherche im Netz über eine eigene SearXNG (Wunsch von Lukas): KI wählt nur Nummern aus der Trefferliste, Datenblatt als PDF in den Vorschlag, Werte nur mit Belegprüfung ohne KI, keine Abrufe ins eigene Netz, Fortschritt und Abbrechen. DigiKey später |
+| D33 | 2026-11-29 | SearXNG läuft mit Docker auf Lukas' PC (nur 127.0.0.1:8888, Schlüssel lokal in `.env`); Einrichtung von WSL und Docker Desktop macht Lukas selbst. PDF-Leser `pypdf`: die Recherche liest das Datenblatt zuerst. Entscheidung von Lukas |
