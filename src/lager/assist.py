@@ -15,7 +15,9 @@ import copy
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import llm, lmstudio
+from . import categories as catmod
+from . import llm, lmstudio, websearch
+from . import root as rootmod
 
 SYSTEM ="""Du hilfst, elektronische Bauteile in einem privaten Lager zu erfassen.
 Aus der Eingabe bildest du Suchbegriffe für die Suche bei Bauteile-Händlern.
@@ -120,3 +122,172 @@ def stage(root: Path, doc: dict, cfg: dict, step) -> None:
     lmstudio.ensure_loaded(settings.model, settings.base_url, cfg, step)
     step("Die KI bildet Suchbegriffe und ordnet das Bauteil ein …")
     doc["ai"] = classify(settings, str(doc.get("input") or ""))
+
+
+# ------------------------------------------------------------------ Vorausfüllen (D34)
+#
+# Lukas, 2026-11-29: Die KI darf Bezeichnung, Kategorie, Unterkategorie, Beschreibung,
+# Hersteller und Aliase vorausfüllen; Herkunft „Vorschlag der KI“ (kind ai), ohne Beleg.
+# Belegte Werte (Recherche) und Werte von Schnittstellen haben Vorrang und bleiben. Die
+# Notizen darf die KI frei formulieren (technische Daten, Funktionsweise): Sie sind das
+# einzige Feld, für das „Nichts erfinden“ nicht gilt; sie tragen den Vermerk NOTES_HEADER.
+
+NOTES_HEADER = "KI-Zusammenfassung, ohne Gewähr:"
+MAX_DATASHEET_CHARS = 5000
+
+SYSTEM_FILL = """Du füllst den Vorschlag für ein Bauteil in einem privaten Elektronik-Lager vor.
+Lukas prüft alles, bevor es gespeichert wird.
+Felder:
+- bezeichnung: die übliche Bezeichnung; bei Händlerteilen die Hersteller-Teilenummer
+  (z. B. "IRLZ44N"), bei Modulen die gängige Modulbezeichnung (z. B. "HW-130 Motor Shield").
+  Ohne Zusätze wie Gehäuse oder Shop. Nie in ein anderes Bauteil ändern.
+- kategorie: die id einer vorhandenen Kategorie aus der Liste; nur wenn keine passt, ein kurzer
+  neuer Name.
+- unterkategorie: eine vorhandene Unterkategorie dieser Kategorie aus der Liste, sonst leer;
+  einen neuen Namen nur bei einer klaren Gruppe.
+- beschreibung: kurz auf Deutsch, z. B. "MOSFET N-Kanal 55 V / 47 A, TO-220".
+- hersteller: nur wenn sicher, sonst leer.
+- aliase: weitere übliche Schreibweisen oder Bestellnummern desselben Bauteils, keine anderen.
+Für diese Felder gilt: Nichts erfinden. Was du nicht sicher weißt, bleibt leer.
+- notizen: frei formuliert auf Deutsch, in kurzen Zeilen: wichtige technische Daten
+  (Spannungen, Ströme, Gehäuse, Pinbelegung), Funktionsweise, Hinweise zur Verwendung. Nutze
+  vor allem den Text des Datenblatts, wenn er mitgegeben ist. Hier darfst du dein Wissen
+  nutzen; Lukas weiß, dass es ohne Gewähr ist. Höchstens etwa 15 Zeilen."""
+
+SCHEMA_FILL = {
+    "type": "object",
+    "properties": {
+        "bezeichnung": {"type": "string"},
+        "kategorie": {"type": "string"},
+        "unterkategorie": {"type": "string"},
+        "beschreibung": {"type": "string"},
+        "hersteller": {"type": "string"},
+        "aliase": {"type": "array", "items": {"type": "string"}, "maxItems": 6},
+        "notizen": {"type": "string"},
+    },
+    "required": ["bezeichnung", "kategorie", "unterkategorie", "beschreibung", "hersteller", "aliase", "notizen"],
+    "additionalProperties": False,
+}
+
+
+def lager_categories(root: Path) -> list[dict]:
+    """Kategorien des Lagers mit Anzeigename und Unterkategorien (aus Ordnern und categories.yaml)."""
+    labels = {c["id"]: str(c.get("label") or c["id"]) for c in catmod.load(root)}
+    found = []
+    for folder in rootmod.visible_dirs(root):
+        if rootmod.is_part_dir(folder):
+            continue
+        found.append({
+            "id": folder.name,
+            "label": labels.get(folder.name, folder.name),
+            "subs": catmod.subcategories(root, folder.name),
+        })
+    return found
+
+
+def _value(field: dict | None):
+    return (field or {}).get("value") if isinstance(field, dict) else None
+
+
+def _kind(field: dict | None) -> str:
+    source = (field or {}).get("source") if isinstance(field, dict) else None
+    return str((source or {}).get("kind") or "")
+
+
+def _datasheet_text(doc: dict, folder: Path | None) -> str:
+    research = doc.get("research") if isinstance(doc.get("research"), dict) else {}
+    sheet = research.get("datasheet") if isinstance(research.get("datasheet"), dict) else None
+    if not sheet or folder is None or not sheet.get("file"):
+        return ""
+    path = folder / str(sheet["file"])
+    try:
+        return websearch.pdf_to_text(path.read_bytes())[1][:MAX_DATASHEET_CHARS]
+    except OSError:
+        return ""
+
+
+def _question(doc: dict, cats: list[dict], sheet: str) -> str:
+    ai = doc.get("ai") if isinstance(doc.get("ai"), dict) else {}
+    fields = doc.get("fields") if isinstance(doc.get("fields"), dict) else {}
+    lines = [f"Eingabe: {doc.get('input')}"]
+    if ai.get("search_terms"):
+        lines.append(f"Suchbegriffe: {', '.join(ai['search_terms'])}")
+    if ai.get("kind"):
+        lines.append(f"Einordnung: {KIND_LABELS.get(ai['kind'], ai['kind'])}")
+    for key, label in (("manufacturer", "Hersteller"), ("name", "Beschreibung")):
+        if _kind(fields.get(key)) == "web" and _value(fields.get(key)):
+            lines.append(f"Belegt aus dem Netz – {label}: {_value(fields[key])}")
+    lines.append("Vorhandene Kategorien (id: Name; Unterkategorien):")
+    for c in cats:
+        subs = ", ".join(c["subs"]) or "keine"
+        lines.append(f"- {c['id']}: {c['label']}; {subs}")
+    if sheet:
+        lines.append(f"\nText aus dem Datenblatt (Anfang):\n{sheet}")
+    return "\n".join(lines)
+
+
+def _category_id(value: str, cats: list[dict]) -> str:
+    """Eine vorhandene Kategorie über id oder Namen (Groß/Klein egal); sonst der neue Name."""
+    wanted = value.strip().casefold()
+    for c in cats:
+        if wanted in (c["id"].casefold(), c["label"].casefold()):
+            return c["id"]
+    return value.strip()
+
+
+def fill(doc: dict, answer: dict, cats: list[dict]) -> list[str]:
+    """Übernimmt die Antwort in die Felder, ohne Belegtes oder Vorhandenes zu überschreiben.
+
+    Gibt die gefüllten Felder zurück. Die Bezeichnung aus der Eingabe darf die KI ersetzen;
+    die Eingabe kommt dann zu den Aliasen.
+    """
+    fields = doc.setdefault("fields", {})
+    filled = []
+
+    def put(field: str, value, replace_input: bool = False) -> None:
+        current = fields.get(field)
+        has_value = bool(_value(current))
+        if not value or (has_value and not (replace_input and _kind(current) == "input")):
+            return
+        fields[field] = {"value": value, "source": {"kind": "ai"}}
+        filled.append(field)
+
+    old_part = str(_value(fields.get("part")) or "")
+    new_part = llm.clean_text(answer.get("bezeichnung"))
+    put("part", new_part, replace_input=True)
+    category = llm.clean_text(answer.get("kategorie"))
+    put("category", _category_id(category, cats) if category else "")
+    put("subcategory", llm.clean_text(answer.get("unterkategorie")))
+    put("name", llm.clean_text(answer.get("beschreibung")))
+    put("manufacturer", llm.clean_text(answer.get("hersteller")))
+
+    part_now = str(_value(fields.get("part")) or "")
+    current_aliases = _value(fields.get("aliases")) or []
+    wanted = list(current_aliases) + llm.clean_list(answer.get("aliase"), 6)
+    if old_part and old_part.casefold() != part_now.casefold():
+        wanted.append(old_part)  # die ursprüngliche Eingabe bleibt auffindbar
+    aliases = []
+    for alias in wanted:
+        if alias.casefold() != part_now.casefold() and alias.casefold() not in (a.casefold() for a in aliases):
+            aliases.append(alias)
+    if aliases != list(current_aliases):
+        fields["aliases"] = {"value": aliases, "source": {"kind": "ai"}}
+        filled.append("aliases")
+
+    notes = str(answer.get("notizen") or "").strip()
+    if notes and not _value(fields.get("notes")):
+        fields["notes"] = {"value": f"{NOTES_HEADER}\n{notes}", "source": {"kind": "ai"}}
+        filled.append("notes")
+    return filled
+
+
+def fill_stage(root: Path, doc: dict, cfg: dict, step) -> None:
+    """Letzte Stufe: Die KI füllt die Felder vor (D34). Ohne eingerichtete KI: nichts."""
+    settings = llm.LlmSettings.from_config(cfg)
+    if settings is None:
+        return
+    cats = lager_categories(root)
+    sheet = _datasheet_text(doc, getattr(step, "folder", None))
+    step("Die KI füllt die Felder vor …")
+    answer, _info = llm.chat_json(settings, SYSTEM_FILL, _question(doc, cats, sheet), SCHEMA_FILL, "ausfuellen")
+    fill(doc, answer, cats)

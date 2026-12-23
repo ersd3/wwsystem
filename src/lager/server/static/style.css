@@ -151,6 +151,8 @@ button:disabled { opacity: .6; cursor: default; }
   color: var(--muted); font-size: .85rem;
 }
 .source[hidden] { display: none; }
+/* Von der KI vorausgefüllt, ohne Beleg: in Warnfarbe, damit Lukas es prüft. */
+.source-badge.source-ai { color: var(--warn-text); background: var(--warn-bg); border-color: var(--warn-line); }
 .source-badge {
   padding: 1px 8px; border-radius: 999px;
   color: var(--ok-text); background: var(--ok-bg); border: 1px solid var(--ok-line);

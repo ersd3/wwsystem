@@ -3,7 +3,7 @@
 {% macro herkunft(quelle) -%}
 {% if quelle %}
 <p class="source">
-  <span class="source-badge">{{ quelle.text }}</span>
+  <span class="source-badge{% if quelle.kind == 'ai' %} source-ai{% endif %}">{{ quelle.text }}</span>
   {% if quelle.url %}<a href="{{ quelle.url }}" target="_blank" rel="noopener noreferrer">Quelle öffnen</a>{% endif %}
   {% if quelle.quote %}<q>{{ quelle.quote }}</q>{% endif %}
 </p>

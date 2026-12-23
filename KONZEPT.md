@@ -1,6 +1,6 @@
 # Konzept — Bauteile-Lagersystem ("Lager")
 
-Stand: 2026-11-29 · Version 0.9.1 · Status: Phase 0.1, 0.2, 1, 2 und 3a (QR-Etiketten) umgesetzt, dazu Verwalten mit Papierkorb und für Automatisch ergänzen das Grundgerüst „Vorschlag“ (im Hintergrund) und die Hinweise der KI; von Lukas am Handy geprüft (Seiten, PDF öffnen, QR-Code lesen) und am PC (Umbenennen, Löschen) · Als Nächstes: SearXNG in Betrieb nehmen, dann Recherche mit echten Treffern prüfen (§6d) · Stand je Phase: §10
+Stand: 2026-11-29 · Version 0.9.2 · Status: Phase 0.1, 0.2, 1, 2 und 3a (QR-Etiketten) umgesetzt, dazu Verwalten mit Papierkorb und für Automatisch ergänzen das Grundgerüst „Vorschlag“ (im Hintergrund) und die Hinweise der KI; von Lukas am Handy geprüft (Seiten, PDF öffnen, QR-Code lesen) und am PC (Umbenennen, Löschen) · Als Nächstes: Recherche mit echten Bauteilen nachschärfen (§6d) · Stand je Phase: §10
 
 ## 1. Ziel
 
@@ -314,13 +314,24 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
 
 1. **Vorschlag statt Eintrag.** Ein Entwurf liegt im Lager unter `_entwuerfe/` (vom Scanner
    ignoriert). Ein Bauteil entsteht erst durch „Speichern“ von Lukas, egal wer gesucht hat.
-2. **Jeder Wert mit Herkunft:** Schnittstelle, Quelle (Link und wörtliche Textstelle) oder leer.
-3. **Die Schnittstelle liefert die Daten, die KI übersetzt nur.** Die KI macht aus der Eingabe
-   Suchbegriffe und recherchiert, was keine Schnittstelle kennt. Sie entscheidet nicht, welches
-   Bauteil es ist; der Originalbegriff wird immer mitgesucht.
-4. **Belegprüfung ohne KI.** Ein von der KI gelesener Wert wird nur übernommen, wenn die
-   genannte Textstelle in der geladenen Quelle wirklich vorkommt. Sonst erscheint er nur als
-   Hinweis. So gilt „Nichts erfinden“ auch für die KI.
+2. **Jeder Wert mit Herkunft:** Schnittstelle, Quelle (Link und wörtliche Textstelle),
+   „Vorschlag der KI“ (seit D34) oder leer.
+3. **Die Schnittstelle liefert die Daten.** Die KI macht aus der Eingabe Suchbegriffe und
+   recherchiert, was keine Schnittstelle kennt; der Originalbegriff wird immer mitgesucht.
+4. **Belegprüfung ohne KI.** Ein von der KI aus einer Quelle gelesener Wert gilt als belegt
+   nur, wenn die genannte Textstelle in der geladenen Quelle wirklich vorkommt.
+4a. **Vorausfüllen durch die KI (D34, Lukas, 2026-11-29).** Die KI darf Bezeichnung,
+   Kategorie, Unterkategorie, Beschreibung, Hersteller und Aliase vorausfüllen. Diese Werte
+   tragen die Herkunft „Vorschlag der KI, ohne Beleg – bitte prüfen“ (Warnfarbe). Auch hier
+   gilt „Nichts erfinden“: Was die KI nicht sicher weiß, bleibt leer. Belegte Werte und Werte
+   von Schnittstellen haben Vorrang und werden nie überschrieben; nur die Bezeichnung aus der
+   Eingabe darf die KI ersetzen (die Eingabe kommt dann zu den Aliasen).
+4b. **Notizen: einzige Ausnahme von „Nichts erfinden“ (Lukas, 2026-11-29).** In das Feld
+   *Notizen* schreibt die KI frei formulierte technische Daten, Funktionsweise und weitere
+   relevante Angaben, die in kein anderes Feld passen, bevorzugt aus dem Text des
+   Datenblatts, sonst aus ihrem Wissen. Die Notizen beginnen mit „KI-Zusammenfassung, ohne
+   Gewähr:“; dieser Vermerk bleibt auch nach dem Speichern in der `part.yaml` stehen, bis
+   Lukas ihn entfernt.
 5. **Lokal.** Das Modell läuft über LM Studio auf Lukas' PC (zuerst Muse Glimmer). Aus dem Haus
    gehen nur Suchbegriffe an Händler-Schnittstellen und Suchanfragen ans Web.
 6. **Nichts in fremden Namen.** Shop-Seiten (Amazon, AliExpress) werden nicht automatisch
@@ -345,7 +356,8 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
 1. Grundgerüst „Vorschlag“: Entwürfe, Seite „Vorschlag prüfen“, Speichern. Eingabe: Name.
    **Umgesetzt in 0.8.0**, siehe „Stand“.
 2. Händler anbinden (zuerst Mouser geplant, jetzt mehrere Quellen, siehe „Datenquellen“):
-   Suche, Auswahlliste, Datenblatt laden, Kennwerte. **Zurückgestellt** bis zu den Schlüsseln.
+   Suche, Auswahlliste, Datenblatt laden, Kennwerte. Mouser-Schlüssel funktioniert seit
+   2026-12-04 (siehe „Mouser“ unten); noch nicht gebaut.
 3. Suchbegriffe durch die KI (Stufe 2). **Umgesetzt in 0.9.0**, siehe „Stand“.
 4. KiCad und 3D (Stufe 4).
 5. KI-Recherche für die Lücken mit Belegprüfung und Fortschrittsseite (Stufe 5). **Erste
@@ -398,7 +410,7 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
   fields:                        # part, category, subcategory, name, manufacturer, aliases, tags, notes
     part:
       value: irlz44 mosfet to220
-      source: {kind: input}      # input | api | library | web, dazu name, url, quote
+      source: {kind: input}      # input | api | library | web | ai, dazu name, url, quote
     name:
       value: ''
       source: {}                 # leerer Wert: keine Herkunft
@@ -461,6 +473,32 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
   `HW-130 Motor Shield aliexpress` → Modul, ohne Chip). Die Denkstufe „low“ kommt an: 276 statt
   971 Tokens für dieselbe Frage.
 
+**Stand: KI füllt vor (0.9.2, D34, Wunsch von Lukas vom 2026-11-29)**
+
+- Letzte Stufe `assist.fill_stage` (nach der Recherche): eine Anfrage an die KI mit Eingabe,
+  Suchbegriffen, belegten Werten, den Kategorien und Unterkategorien des Lagers und dem
+  Anfang des geladenen Datenblatts (bis 5000 Zeichen). Antwort: bezeichnung, kategorie,
+  unterkategorie, beschreibung, hersteller, aliase, notizen.
+- Übernahme (`assist.fill`): nur in leere Felder (Ausnahme: Bezeichnung aus der Eingabe);
+  Herkunft `kind: ai`. Kategorie über id oder Anzeigenamen der vorhandenen; sonst als neue
+  vorgeschlagen (Feld „neue Kategorie“). Aliase ohne die Bezeichnung und ohne Doppelte, dazu
+  die ursprüngliche Eingabe. Notizen mit Vermerk (Grundsatz 4b).
+- Die Seite zeigt unter jedem vorausgefüllten Feld „Vorschlag der KI, ohne Beleg – bitte
+  prüfen“ in Warnfarbe; belegte Werte grün mit Link und Textstelle.
+- **Erster echter Lauf am 2026-11-29** (SearXNG, Muse Glimmer mit 60 %, Wegwerf-Lager), rund
+  5 Minuten je Bauteil:
+  - `irlz44 mosfet to220`: Datenblatt IRLZ44 von Vishay geladen und gelesen; Hersteller
+    „Vishay Siliconix“ und Beschreibung „Power MOSFET“ belegt; Bezeichnung IRLZ44, Kategorie
+    mosfets und Kennwerte in den Notizen von der KI. Die Seite von Infineon lieferte keinen
+    Text (JavaScript), ihre Werte wurden abgelehnt.
+  - `TP4056 Lademodul USB-C`: Datenblatt des TP4056 geladen; Hersteller „NanJing Top Power
+    ASIC Corp.“ und Beschreibung belegt aus dem PDF; Notizen mit Ladespannung und -strom;
+    Kategorie als neue „module“ vorgeschlagen.
+  - `HW-130 Motor Shield aliexpress`: kein Datenblatt (No-Name); Beschreibung belegt von einer
+    Webseite; vorhandene Kategorie und Unterkategorie (Microcontroller / Shields) gewählt.
+    **Fehler der KI:** In Notizen und einem Alias steht L298N statt L293D. Genau dafür ist
+    die Kennzeichnung da.
+
 **Stand: Modellauswahl und Grafikspeicher (0.9.0, D31, Wunsch von Lukas vom 2026-11-27)**
 
 - **Ein Modell für alle:** Seite „KI und Websuche“ (`/einstellungen/ki`, Link im Fußbereich)
@@ -489,8 +527,9 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
   `docker-compose.yml` (nur 127.0.0.1:8888) und `config/settings.yml` (json freigeschaltet,
   keine Bremse); `tools/searxng.py start` legt einen geheimen Schlüssel in `.env` an (nicht in
   Git), startet den Container, prüft die Suche und trägt die Adresse in `config.yaml` ein.
-  **Noch nicht in Betrieb:** WSL und Docker Desktop installiert Lukas selbst (Admin-Rechte,
-  Neustart, Nutzungsbedingungen; Anleitung in HANDOVER.md §4a).
+  **In Betrieb seit 2026-11-29:** Lukas hat WSL und Docker Desktop installiert (Anleitung in
+  HANDOVER.md §4a); `tools/searxng.py start` lief durch, die Suche nach „IRLZ44N datasheet“
+  lieferte das Datenblatt von Infineon als ersten Treffer.
 - **Ablauf je Vorschlag** (`research.py`, nach den Hinweisen der KI): bis zu drei Suchanfragen
   („<Suchbegriff> datasheet“, die Eingabe, bei Modulen der Hauptchip); die KI wählt aus der
   nummerierten Trefferliste das Datenblatt und bis zu drei Seiten (nur Nummern, keine
@@ -514,8 +553,9 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
 
 **Grenzen der Recherche**
 
-1. Gefüllt werden nur Hersteller und Beschreibung, dazu das Datenblatt als Datei. Kennwerte
-   (Spannung, Strom, Gehäuse …) haben in der `part.yaml` noch keine Felder.
+1. Mit Beleg gefüllt werden nur Hersteller und Beschreibung, dazu das Datenblatt als Datei.
+   Alles andere füllt die KI ohne Beleg vor (D34, in Warnfarbe), Kennwerte stehen nur in den
+   Notizen (frei formuliert, ohne Gewähr); eigene Felder dafür hat die `part.yaml` nicht.
 2. Nur was wörtlich in einer geladenen Quelle steht, wird übernommen. Steht ein Wert nur
    sinngemäß da oder verteilt auf mehrere Stellen, fällt er durch („nicht übernommen“).
 3. Gelesen werden die ersten 6 Seiten eines PDF und die ersten 6000 Zeichen je Quelle, höchstens
@@ -537,7 +577,7 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
 
 | Quelle | Zugang | Eignung |
 |---|---|---|
-| Mouser Search API | kostenloser Schlüssel, 30 Aufrufe/min | Schlüssel beantragt, noch nicht freigegeben |
+| Mouser Search API | kostenloser Schlüssel, 30 Aufrufe/min | Schlüssel funktioniert seit 2026-12-04; Stichwortsuche unscharf, genaue Suche nur mit voller Bestellnummer |
 | DigiKey Product Information API v4 | kostenlos auf developer.digikey.com, OAuth2 (Client-ID und -Secret), Grenzen je Minute und Tag | sehr gute Kennwerte und Datenblatt-Links; erste Wahl neben Mouser |
 | TME API (Polen, EU) | kostenlose Anmeldung auf developers.tme.eu, Token, Testumgebung | Suche, technische Parameter, Datenblätter; Händler in der EU |
 | Farnell/element14 Product Search API | kostenloser Schlüssel über partner.element14.com | Suche und Datenblatt-Links; Grenzen erst nach Anmeldung sichtbar |
@@ -620,8 +660,27 @@ Qwen bringt gegenüber Muse Glimmer keinen Vorteil. Zwei Modelle zugleich passen
 16 GB; eingestellt wird eines (`llm.model`). Die Denkstufe kommt in Schritt 3 als Einstellung
 dazu.
 
-**Mouser:** Der Schlüssel war am 26. und am 27.11. noch nicht freigegeben („Invalid unique
-identifier“). Dieser Teil von Schritt 0 steht aus.
+**Mouser:** Am 26. und 27.11. kam „Invalid unique identifier“: Der damals eingetragene
+Schlüssel gehörte zu einer anderen Mouser-Schnittstelle, nicht zur Search API (Lukas hat das
+am 2026-12-04 herausgefunden und den richtigen eingetragen, nur in der lokalen `config.yaml`).
+**Test am 2026-12-04 mit `probelauf.py mouser`:**
+
+| Eingabe | Stichwortsuche | Genaue Suche (Bestellnummer) |
+|---|---|---|
+| `irlz44` | 8 Treffer, zuerst IRLZ44NPBF (Infineon), dann IRLZ44-Varianten von Vishay | – |
+| `IRLZ44N` | 83 Treffer, das richtige zuerst, dahinter fremde Teile | 0 (nur die volle Bestellnummer passt) |
+| `IRLZ44NPBF` | – | genau 1: Infineon, mit Datenblatt |
+| `pico h` | 547 Treffer; SC0917 (Raspberry Pi Pico H) an zweiter Stelle | `SC0917`: genau 1 |
+| `bc525` | 2 Treffer, beide fremd (Relais, Kabel) | – |
+| `lm317` | 133 Treffer, Varianten von TI, oft ohne Datenblatt | – |
+| `HW-130` | 130 Treffer, alle fremd (Steckverbinder von Samtec) | 0 |
+| `TP4056` | 6 Treffer, nur Entwicklungsplatinen anderer Firmen, nicht der Chip | – |
+
+Folgerungen für Schritt 2: Die Stichwortsuche ist unscharf und darf nie ungeprüft ein Teil
+wählen; vorausgewählt wird nur ein Treffer, dessen Bestellnummer genau passt (genaue Suche mit
+den Suchbegriffen der KI). Sonst eine Auswahlliste zum Antippen, und No-Name-Teile wie HW-130
+gehen an die Recherche. Viele Treffer haben keinen Datenblatt-Link; dann bleibt das Datenblatt
+Aufgabe der Recherche.
 
 ## 7. Architektur (Zielbild)
 
@@ -833,7 +892,7 @@ beliebigen SQLite-Browser vollständig lesen und sinnvoll bearbeiten lassen.
 | 3a | QR-Etiketten: erzeugen, auf A4 drucken, mit dem Handy lesen; Adresse als Name statt IP | ✅ Seite `/etiketten`, QR-Code auf der Bauteilseite, `lager qr url`, `lager qr make` (§6c). Von Lukas geprüft (2026-11-13): Das Handy liest den Code und öffnet das Bauteil |
 | – | Verwalten (Wünsche aus dem ersten größeren Test, 2026-11-14) | ✅ Bezeichnungen mit Leerzeichen und Kleinbuchstaben, Unterkategorien, Umbenennen, Verschieben, Bauteile und Dateien löschen (Papierkorb), Hochladen gleich nach der Auswahl mit Fortschritt, Ordner-Auswahlfenster für den Lager-Ordner (§6b, §7) |
 | – | Rückmeldung zu 0.6.0 (2026-11-26) | ✅ Bauteilseite mit drei eigenen Knöpfen (Bearbeiten, Umbenennen, Löschen) und eigenen Seiten, Papierkorb als Seite mit Wiederherstellen, `config.yaml` nur noch lokal mit Vorlage `config.example.yaml` (0.7.0) |
-| A | Automatisch ergänzen: Vorschlag aus Mouser, KiCad-Bibliothek und lokaler KI-Recherche, Prüfseite, Foto als Eingabe (§6d) | in Arbeit: Schritt 0 Modelle getestet (2026-11-27); Schritt 1 Grundgerüst „Vorschlag“ ✅ (0.8.0); Schritt 3 Hinweise der KI mit Modellauswahl ✅ (0.9.0); Schritt 5 Recherche über SearXNG, erste Fassung ✅ (0.9.0, SearXNG noch nicht in Betrieb); Schritt 2 Händler zurückgestellt (Mouser nicht freigegeben, DigiKey später) |
+| A | Automatisch ergänzen: Vorschlag aus Mouser, KiCad-Bibliothek und lokaler KI-Recherche, Prüfseite, Foto als Eingabe (§6d) | in Arbeit: Schritt 0 Modelle getestet (2026-11-27); Schritt 1 Grundgerüst „Vorschlag“ ✅ (0.8.0); Schritt 3 Hinweise der KI mit Modellauswahl ✅ (0.9.0); Schritt 5 Recherche über SearXNG ✅ (0.9.0–0.9.2, SearXNG in Betrieb); KI füllt vor ✅ (0.9.2); Schritt 2 Mouser: Schlüssel funktioniert (2026-12-04), Stufe noch nicht gebaut; DigiKey später |
 | 3b | HTTPS mit Kamera-Scanner in der Seite und Startbildschirm (PWA) | offen |
 | 4 | MCP-Server für die Datenpflege durch lokale Agenten | geht in Schritt 7 von §6d auf |
 | 5 | Mengen ein- und ausbuchen mit Verlauf (`movements`) | offen |
@@ -906,3 +965,4 @@ Symbole erscheinen direkt in KiCad.
 | D31 | 2026-11-27 | Modellauswahl für alle auf der Seite „KI und Websuche“ (und `lager ai use`), Standard Muse Glimmer; gespeichert in `config.yaml`, gilt sofort. Der Server lädt das Modell selbst über `lms` und wählt den Anteil auf der Grafikkarte nach dem freien Speicher (Reserve 2,5 GB, sonst weicht ein zu großer Anteil in langsamen Speicher aus); beim Wechsel wird das alte Modell entladen. Wunsch von Lukas |
 | D32 | 2026-11-27 | Recherche im Netz über eine eigene SearXNG (Wunsch von Lukas): KI wählt nur Nummern aus der Trefferliste, Datenblatt als PDF in den Vorschlag, Werte nur mit Belegprüfung ohne KI, keine Abrufe ins eigene Netz, Fortschritt und Abbrechen. DigiKey später |
 | D33 | 2026-11-29 | SearXNG läuft mit Docker auf Lukas' PC (nur 127.0.0.1:8888, Schlüssel lokal in `.env`); Einrichtung von WSL und Docker Desktop macht Lukas selbst. PDF-Leser `pypdf`: die Recherche liest das Datenblatt zuerst. Entscheidung von Lukas |
+| D34 | 2026-11-29 | Die KI füllt Bezeichnung, Kategorie, Unterkategorie, Beschreibung, Hersteller und Aliase vor (Herkunft „Vorschlag der KI“, ohne Beleg, Warnfarbe); belegte Werte und Schnittstellen haben Vorrang. Notizen frei formuliert (technische Daten, Funktionsweise) mit Vermerk „KI-Zusammenfassung, ohne Gewähr“: einzige Ausnahme von „Nichts erfinden“. Festlegung von Lukas |

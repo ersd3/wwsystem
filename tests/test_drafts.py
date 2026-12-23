@@ -290,7 +290,8 @@ def test_herkunft_beschreiben():
     assert drafts.describe_source({"kind": "api", "name": "Mouser"})["text"] == "von Mouser"
     assert drafts.describe_source({"kind": "library", "name": "KiCad"})["text"] == "aus KiCad"
     web = drafts.describe_source({"kind": "web", "url": "https://ti.com/x.pdf", "quote": "4,2 V"})
-    assert web == {"text": "aus einer Quelle im Netz", "url": "https://ti.com/x.pdf", "quote": "4,2 V"}
+    assert web == {"text": "aus einer Quelle im Netz", "url": "https://ti.com/x.pdf", "quote": "4,2 V", "kind": "web"}
+    assert drafts.describe_source({"kind": "ai"})["text"].startswith("Vorschlag der KI")
     # Nur echte Web-Adressen werden zum Link.
     assert drafts.describe_source({"kind": "web", "url": "javascript:alert(1)"})["url"] == ""
 

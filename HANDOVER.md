@@ -1,11 +1,11 @@
 # HANDOVER — Bauteile-Lagersystem „Lager“
 
-**Stand:** 2026-11-29, Version 0.9.1
+**Stand:** 2026-11-29, Version 0.9.2
 **Zuletzt bearbeitet von:** Claude Opus 5.5 (Claude Code), vorher Claude Fable 5.2
 **Vorgeschichte:** begonnen von einem lokalen LM-Studio-Agenten am 2026-11-11; die ganze Historie steht in Git.
 
 Dieses Dokument beschreibt den aktuellen Zustand. Regeln und Befehle in Kurzform stehen in
-[CLAUDE.md](CLAUDE.md), Konzept und Entscheidungen (D1–D33) in [KONZEPT.md](KONZEPT.md).
+[CLAUDE.md](CLAUDE.md), Konzept und Entscheidungen (D1–D34) in [KONZEPT.md](KONZEPT.md).
 
 ---
 
@@ -83,7 +83,7 @@ Lukas verwaltet privat eine große Sammlung elektronischer Bauteile. Das System 
 | 3a | QR-Etiketten: Seite `/etiketten` (Druck auf A4), QR-Code auf der Bauteilseite, Adresse als Name, `lager qr url`, `lager qr make` | fertig; von Lukas geprüft: Das Handy liest den Code |
 | – | Verwalten (0.6.0): freie Bezeichnungen, Unterkategorien, umbenennen, verschieben, löschen in den Papierkorb, Hochladen mit Fortschritt, Ordner-Auswahlfenster | fertig; von Lukas am PC ausprobiert: Umbenennen und Löschen gehen, den Papierkorb hat er nicht gefunden |
 | – | Rückmeldung zu 0.6.0 (0.7.0): drei eigene Knöpfe mit neuem Design, eigene Seiten für Umbenennen und Löschen, Papierkorb-Seite mit Wiederherstellen, `config.yaml` lokal | fertig; von Lukas noch nicht ausprobiert |
-| A | Automatisch ergänzen (KONZEPT.md §6d): Vorschlag aus Mouser, KiCad-Bibliothek und lokaler KI-Recherche, Prüfseite | in Arbeit: Grundgerüst „Vorschlag“ (0.8.0, von Lukas ausprobiert, Wünsche umgesetzt), Hinweise der KI mit Modellauswahl (0.9.0, mit echtem Modell geprüft) und Recherche über SearXNG (0.9.0, nur mit Attrappen geprüft, SearXNG noch nicht in Betrieb) fertig; Händler zurückgestellt (§9) |
+| A | Automatisch ergänzen (KONZEPT.md §6d): Vorschlag aus Mouser, KiCad-Bibliothek und lokaler KI-Recherche, Prüfseite | in Arbeit: Grundgerüst „Vorschlag“ (0.8.0, von Lukas ausprobiert, Wünsche umgesetzt), Hinweise der KI mit Modellauswahl (0.9.0, mit echtem Modell geprüft) und Recherche über SearXNG und Vorausfüllen durch die KI (0.9.0–0.9.2, mit echten Diensten geprüft) fertig; Mouser-Schlüssel funktioniert, Mouser-Stufe noch offen (§9) |
 | 3b | HTTPS mit Kamera-Scanner in der Seite und Startbildschirm | offen |
 | 4 | MCP-Server für die Datenpflege durch lokale Agenten | offen |
 | 5 | Mengen ein- und ausbuchen mit Verlauf | offen |
@@ -170,8 +170,14 @@ lassen, (B) KiCad-Dateien als Bibliothek bereitstellen.
     wartende Seite zeigt sie; „Vorbereiten abbrechen“ bzw. `lager draft cancel`.
 - **0.9.1 (2026-11-29, Freigabe von Lukas):** PDF-Leser `pypdf` (neue Abhängigkeit): die
   Recherche liest das geladene Datenblatt (erste 6 Seiten) zuerst, mit Belegprüfung.
-  SearXNG mit Docker vorbereitet (`tools/searxng/`, `tools/searxng.py`, §4a); in Betrieb,
-  sobald Lukas WSL und Docker Desktop installiert hat. Grenzen der Recherche in KONZEPT.md §6d.
+  SearXNG mit Docker vorbereitet (`tools/searxng/`, `tools/searxng.py`, §4a); seit 2026-11-29
+  in Betrieb. Grenzen der Recherche in KONZEPT.md §6d.
+- **0.9.2 (2026-11-29, Festlegung von Lukas, D34):** Letzte Stufe `assist.fill_stage`: Die KI
+  füllt Bezeichnung, Kategorie, Unterkategorie, Beschreibung, Hersteller und Aliase vor
+  (Herkunft `kind: ai`, „Vorschlag der KI“ in Warnfarbe; Belegtes hat Vorrang) und schreibt
+  frei formulierte Notizen mit Vermerk „KI-Zusammenfassung, ohne Gewähr“: die einzige
+  Ausnahme von „Nichts erfinden“ (auch in CLAUDE.md Regel 5). `tools/demo_server.py --ki`
+  übernimmt auch die SearXNG-Adresse.
 
 ## 3. Arbeitsregeln
 
@@ -357,6 +363,9 @@ config.yaml              Einstellungen dieses Rechners (nicht in Git, wird aus d
   (Sperre, nach 30 Minuten verfallen). draft.yaml wird in einem Schritt ersetzt, nie halb
   geschrieben. Format: KONZEPT.md §6d. Gespeichert wird nur, wenn der Vorschlag fertig ist,
   und nur auf der Seite oder mit `lager draft save`, nicht über die API.
+- **Vorausgefüllt von der KI (D34):** `source: {kind: ai}` an Bezeichnung, Kategorie,
+  Unterkategorie, Beschreibung, Hersteller, Aliase, Notizen; nur in leere Felder (oder statt
+  der Bezeichnung aus der Eingabe). Notizen beginnen mit `assist.NOTES_HEADER`.
 - **Hinweise der KI (D30):** Abschnitt `ai` in `draft.yaml` (`model`, `at`, `seconds`,
   `search_terms`, `kind` part/module/generic, `main_chips`, `manufacturer`, `package`,
   `description`, `confidence` high/medium/low, `note`). Nie ein Wert in `fields`; ins Feld
@@ -619,10 +628,12 @@ man erkennt, dass er fertig ist.
      Stufe in `drafts.STAGES` und füllt `draft.yaml` (Werte mit `source`, Dateien in den
      Ordner des Vorschlags); Seite, Speichern und Verwerfen sind schon da.
    - **Schritt 3, Hinweise der KI: fertig** (0.9.0).
-   - **Mouser:** Schlüssel eingetragen (lokale `config.yaml`), am 26. und 27.11. noch nicht von
-     Mouser freigegeben (Antwort „Invalid unique identifier“). Wieder prüfen mit
-     `python tools/probelauf.py mouser`. Lukas hat Mouser am 27.11. zurückgestellt und möchte
-     mehrere Quellen; Vorschläge (DigiKey, TME, Farnell) in KONZEPT.md §6d „Datenquellen“.
+   - **Mouser: Schlüssel funktioniert seit 2026-12-04.** Der erste Schlüssel gehörte zu einer
+     anderen Mouser-Schnittstelle; Lukas hat den für die Search API eingetragen (nur lokale
+     `config.yaml`, nie ausgeben). Testergebnisse und Folgerungen in KONZEPT.md §6d „Mouser“:
+     Stichwortsuche unscharf, genaue Suche nur mit voller Bestellnummer (IRLZ44NPBF, nicht
+     IRLZ44N), No-Name-Teile wie HW-130 gibt es dort nicht. Die Mouser-Stufe ist noch nicht
+     gebaut; DigiKey kommt später.
    - **Modelle: getestet** in der Nacht vom 26. auf den 27.11. (Gemma 4 12B, Muse Glimmer,
      Qwen 3.8 27B, je zwei Denkstufen). Tabelle und Beobachtungen in KONZEPT.md §6d. Kurz: alle
      belegen sauber und finden mit Suche das Hersteller-Datenblatt; Gemma ist fünfmal so
@@ -632,10 +643,8 @@ man erkennt, dass er fertig ist.
      mit `probelauf.py reihe` nachtesten.
 
    **Als Nächstes, nach Absprache mit Lukas:**
-   - **SearXNG in Betrieb nehmen** (mit Docker, Entscheidung von Lukas): Lukas installiert WSL
-     und Docker Desktop (§4a), dann `tools/searxng.py start`. Danach die Recherche mit echten
-     Bauteilen prüfen (IRLZ44N, TP4056-Modul, HW-130) und nachschärfen. PDF-Leser ist seit
-     0.9.1 drin.
+   - **Recherche mit echten Bauteilen nachschärfen:** SearXNG läuft (Docker, §4a), PDF-Leser
+     und Vorausfüllen sind drin. Ergebnisse des ersten echten Laufs in KONZEPT.md §6d.
    - **Händler anbinden (Schritt 2)**, sobald Lukas Schlüssel hat (DigiKey später). Jede
      Quelle als eigene Stufe mit Herkunft; Schlüssel nur in der lokalen `config.yaml`.
      Vorher klären: Bleibt die Herkunft beim gespeicherten Bauteil (KONZEPT.md §6d)?

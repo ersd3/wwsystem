@@ -18,7 +18,10 @@ nächsten Schritte. Entscheidungen und Begründungen stehen in [KONZEPT.md](KONZ
    als reines SQL in `src/lager/schema.sql`, nur TEXT/INTEGER/REAL, Zeit als ISO-8601 in UTC,
    Listen als eigene Tabellen, kein ORM, kein `pickle`, YAML nur mit `safe_load`/`safe_dump`.
 5. **Nichts erfinden:** keine ausgedachten Bestände, Kennwerte oder Datenblätter. Unbekanntes
-   bleibt leer und wird gesagt.
+   bleibt leer und wird gesagt. **Einzige Ausnahme** (Lukas, 2026-11-29): Das Feld *Notizen*
+   eines Vorschlags darf die KI frei formulieren (technische Daten, Funktionsweise); es trägt
+   den Vermerk „KI-Zusammenfassung, ohne Gewähr“. Die übrigen Felder darf die KI nur
+   vorausfüllen, gekennzeichnet als „Vorschlag der KI“ (KONZEPT.md D34).
 6. **Prioritäten:** Datenblätter schnell finden und öffnen, dann Nutzung am Handy; Mengen sind nachrangig.
 
 ## Befehle (PowerShell oder Git Bash, im Projektordner)

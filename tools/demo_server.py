@@ -86,8 +86,10 @@ def main() -> None:
     root, config_path = build(base)
     cfg = {"write_token": ""}
     if args.ki:
-        # Nur die KI-Einstellungen übernehmen, nichts anderes (z. B. keinen Mouser-Schlüssel).
-        cfg["llm"] = load_config().get("llm") or {}
+        # Nur KI und Websuche übernehmen, nichts anderes (z. B. keinen Mouser-Schlüssel).
+        own = load_config()
+        cfg["llm"] = own.get("llm") or {}
+        cfg["websearch"] = own.get("websearch") or {}
     print(f"Wegwerf-Lager: {root}", flush=True)
     print(f"Server: http://{args.host}:{args.port}  (Beenden mit Strg+C)", flush=True)
     if args.ki:

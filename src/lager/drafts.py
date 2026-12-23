@@ -46,7 +46,8 @@ MAX_INPUT_LENGTH = 200
 # Bauteil aus dem Pfad kommen). Menge und Lagerfach trägt nur Lukas ein, nie eine Suche.
 FIELDS = ("part", "category", "subcategory", "name", "manufacturer", "aliases", "tags", "notes")
 LIST_FIELDS = ("aliases", "tags")
-SOURCE_KINDS = ("input", "api", "library", "web")
+# ai = von der KI vorausgefüllt, ohne Beleg (D34): Lukas prüft es vor dem Speichern.
+SOURCE_KINDS = ("input", "api", "library", "web", "ai")
 SOURCE_KEYS = ("kind", "name", "url", "quote")
 # Stand eines Entwurfs. Prüfen und speichern lässt er sich, sobald er fertig ist (auch nach
 # einem Fehler: dann ergänzt Lukas von Hand).
@@ -281,12 +282,14 @@ def describe_source(source: dict) -> dict:
         text = f"aus {name}" if name else "aus einer Bibliothek"
     elif kind == "web":
         text = "aus einer Quelle im Netz"
+    elif kind == "ai":
+        text = "Vorschlag der KI, ohne Beleg – bitte prüfen"
     else:
         return {}
     url = source.get("url", "")
     if not url.lower().startswith(("http://", "https://")):
         url = ""
-    return {"text": text, "url": url, "quote": source.get("quote", "")}
+    return {"text": text, "url": url, "quote": source.get("quote", ""), "kind": kind}
 
 
 # ------------------------------------------------------------ Anlegen
@@ -397,6 +400,7 @@ STAGES: tuple[Callable[[Path, dict, dict, Progress], None], ...] = (
     _stage_input,
     assist.stage,
     research.stage,
+    assist.fill_stage,
 )
 
 

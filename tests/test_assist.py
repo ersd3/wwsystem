@@ -155,12 +155,85 @@ def test_ki_stufe_schreibt_hinweise(lager_voll, monkeypatch):
     assert (ai["kind"], ai["confidence"]) == ("part", "high")
     assert (ai["manufacturer"], ai["package"], ai["description"]) == ("Infineon", "TO-220", "N-Kanal-MOSFET")
     assert ai["model"] == "meta/muse-glimmer" and ai["note"] == ""
-    # Die KI füllt keine Felder: Hersteller und Beschreibung bleiben leer.
+    # Seit D34 füllt die letzte Stufe vor (die Attrappe antwortet überall gleich): Herkunft
+    # „Vorschlag der KI“. Ohne neue Bezeichnung bleibt die aus der Eingabe.
     assert ready.value("part") == "irlz44 mosfet to220"
-    assert ready.value("manufacturer") == "" and ready.value("name") == ""
+    assert (ready.value("manufacturer"), ready.source("manufacturer")) == ("Infineon", {"kind": "ai"})
+    assert (ready.value("name"), ready.source("name")) == ("N-Kanal-MOSFET", {"kind": "ai"})
 
     doc = yaml.safe_load((draft.folder / "draft.yaml").read_text(encoding="utf-8"))
     assert doc["ai"]["kind"] == "part" and doc["ai"]["search_terms"] == ["IRLZ44N", "IRLZ44"]
+
+
+FILL = {
+    "bezeichnung": "IRLZ44N", "kategorie": "MOSFETs", "unterkategorie": "n-kanal",
+    "beschreibung": "MOSFET N-Kanal 55 V / 47 A, TO-220", "hersteller": "Infineon",
+    "aliase": ["IRLZ44NPBF", "irlz44n", "IRLZ44N"], "notizen": "Logic-Level: schaltet ab 5 V Gate.\nVDS max 55 V",
+}
+
+
+def test_ki_fuellt_vor_nach_den_regeln_von_lukas(lager_voll):
+    """D34: Bezeichnung, Kategorie, Unterkategorie, Beschreibung, Hersteller, Aliase vorausfüllen;
+    Belegtes bleibt; Notizen frei, mit Vermerk."""
+    doc = {
+        "input": "irlz44 mosfet to220",
+        "fields": {
+            "part": {"value": "irlz44 mosfet to220", "source": {"kind": "input"}},
+            "manufacturer": {"value": "Infineon Technologies", "source": {"kind": "web", "url": "https://x"}},
+        },
+    }
+    filled = assist.fill(doc, FILL, assist.lager_categories(lager_voll))
+    f = doc["fields"]
+    assert f["part"] == {"value": "IRLZ44N", "source": {"kind": "ai"}}  # Eingabe ersetzt
+    assert f["category"]["value"] == "mosfets"  # über den Anzeigenamen gefunden
+    assert f["subcategory"]["value"] == "n-kanal"
+    assert f["manufacturer"]["value"] == "Infineon Technologies"  # belegt: bleibt
+    assert f["name"]["value"] == "MOSFET N-Kanal 55 V / 47 A, TO-220"
+    # Aliase ohne die Bezeichnung selbst und ohne Doppelte; die Eingabe bleibt auffindbar.
+    assert f["aliases"]["value"] == ["IRLZ44NPBF", "irlz44 mosfet to220"]
+    assert f["notes"]["value"] == f"{assist.NOTES_HEADER}\nLogic-Level: schaltet ab 5 V Gate.\nVDS max 55 V"
+    assert set(filled) == {"part", "category", "subcategory", "name", "aliases", "notes"}
+
+
+def test_ki_ueberschreibt_nichts_von_lukas_oder_schnittstellen(lager_voll):
+    doc = {"input": "x", "fields": {
+        "part": {"value": "Mein Name", "source": {"kind": "api", "name": "Mouser"}},
+        "notes": {"value": "eigene Notiz", "source": {"kind": "input"}},
+        "category": {"value": "widerstaende", "source": {"kind": "api"}},
+    }}
+    assist.fill(doc, dict(FILL, kategorie="Sensoren"), assist.lager_categories(lager_voll))
+    f = doc["fields"]
+    assert f["part"]["value"] == "Mein Name" and f["category"]["value"] == "widerstaende"
+    assert f["notes"]["value"] == "eigene Notiz"
+    other = {"input": "y", "fields": {}}
+    assist.fill(other, dict(FILL, kategorie="Sensoren"), [])
+    assert other["fields"]["category"]["value"] == "Sensoren"  # keine passende: neuer Name
+
+
+def test_vorausfuellen_mit_datenblatt_und_auf_der_seite(lager_voll, config_path, monkeypatch):
+    calls = []
+
+    def post(url, body, timeout):
+        name = body["response_format"]["json_schema"]["name"]
+        calls.append((name, body["messages"][1]["content"]))
+        answer = FILL if name == "ausfuellen" else ANSWER
+        return {"model": body["model"], "choices": [{"message": {"content": json.dumps(answer)}, "finish_reason": "stop"}]}
+
+    monkeypatch.setattr(llm, "_post", post)
+    app = create_app(lager_voll, {"write_token": "", **LLM_CFG}, config_path)
+    browser = TestClient(app)
+    browser.post("/neu/vorschlag", data={"eingabe": "irlz44 mosfet to220"})
+    app.state.worker.run_once()
+    (draft,) = drafts.entries(lager_voll)
+
+    question = dict(calls)["ausfuellen"]
+    assert "- mosfets: MOSFETs; p-kanal" in question  # Kategorien des Lagers
+    page = browser.get(f"/vorschlag/{draft.id}").text
+    assert 'name="bezeichnung" value="IRLZ44N"' in page
+    assert '<option value="mosfets" selected>' in page
+    assert 'name="neue_unterkategorie" value="n-kanal"' in page  # gibt es noch nicht
+    assert assist.NOTES_HEADER in page
+    assert page.count("source-ai") >= 6
 
 
 def test_ohne_eingerichtete_ki(lager_voll):
@@ -230,7 +303,8 @@ def test_seite_zeigt_hinweise_der_ki(ki_client, lager_voll, monkeypatch):
     assert 'data-fill="name" data-value="N-Kanal-MOSFET"' in page
     assert "Händlerteil (bestimmtes Bauteil mit Hersteller-Teilenummer)" in page
     assert "Sicherheit der KI" in page and "meta/muse-glimmer" in page
-    assert 'name="hersteller" value=""' in page and 'name="name" value=""' in page
+    assert 'name="hersteller" value="Infineon"' in page and 'name="name" value="N-Kanal-MOSFET"' in page
+    assert '<span class="source-badge source-ai">Vorschlag der KI, ohne Beleg – bitte prüfen</span>' in page
     assert f'action="/vorschlag/{draft.id}/erneut"' in page
 
     data = browser.get(f"/api/v1/drafts/{draft.id}").json()

@@ -69,6 +69,11 @@ ANSWERS = {
         "hersteller": {"wert": "Infineon Technologies", "beleg": "Hersteller: Infineon Technologies"},
         "beschreibung": {"wert": "Logic-Level MOSFET", "beleg": "Logic-Level MOSFET für Arduino"},
     },
+    # Letzte Stufe „KI füllt vor“: hier leer, damit die Tests die Recherche allein sehen.
+    "ausfuellen": {
+        "bezeichnung": "", "kategorie": "", "unterkategorie": "", "beschreibung": "",
+        "hersteller": "", "aliase": [], "notizen": "",
+    },
 }
 
 
@@ -253,7 +258,7 @@ def test_recherche_belegt_aus_dem_datenblatt(lager_voll, monkeypatch, web):
     assert [r["url"] for r in ready.research["read"]] == [PDF, PAGE]
     assert ready.research["read"][0]["accepted"] == ["manufacturer", "name"]
     # Die Seite danach liefert keinen Beleg (steht dort nicht), überschreibt aber auch nichts.
-    assert [name for name, _ in calls] == ["einordnung", "quellen", "angaben", "angaben"]
+    assert [name for name, _ in calls] == ["einordnung", "quellen", "angaben", "angaben", "ausfuellen"]
 
 
 def test_eingescanntes_datenblatt(lager_voll, monkeypatch, web):
@@ -317,7 +322,7 @@ def test_recherche_fuellt_belegte_werte_und_laedt_datenblatt(lager_voll, monkeyp
     # Nur gültige Nummern aus der Liste, jede einmal.
     assert [r["url"] for r in rs["read"]] == [PAGE]
     assert rs["read"][0]["accepted"] == ["manufacturer"]
-    assert [name for name, _body in calls] == ["einordnung", "quellen", "angaben"]
+    assert [name for name, _body in calls] == ["einordnung", "quellen", "angaben", "ausfuellen"]
     # Fortschritt steht im Protokoll.
     texts = [e["text"] for e in ready.log]
     assert texts[0].startswith("Die KI bildet Suchbegriffe")
