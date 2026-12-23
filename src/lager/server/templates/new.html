@@ -7,22 +7,19 @@
     {% if schreibschutz %}
     <p class="empty">Der Schreibschutz ist aktiv. Bauteile lassen sich hier nicht anlegen.</p>
     {% else %}
-    <section class="suggest" aria-labelledby="ergaenzen-titel">
+    {# Sind Fotos aufgenommen (Klasse has-photos, static/app.js), weicht das Textformular der
+       Ablage mit den Fotos: Am Handy passt dann alles auf einen Blick. #}
+    <section class="suggest" id="ergaenzen" aria-labelledby="ergaenzen-titel">
       <h2 id="ergaenzen-titel">Automatisch ergänzen</h2>
-      <form action="/neu/vorschlag" method="post" class="stack">
+      <form action="/neu/vorschlag" method="post" class="stack text-form">
         <label for="eingabe">Name, Bestellnummer oder Suchbegriff</label>
         <input id="eingabe" type="text" name="eingabe" value="{{ eingabe }}" required maxlength="200"
                placeholder="z. B. irlz44 mosfet to220 oder HW-130 Motor Shield"
                autocomplete="off" autocapitalize="off" spellcheck="false"{% if fokus %} autofocus{% endif %}>
         <p class="hint">
-          Der Vorschlag wird im Hintergrund vorbereitet; du kannst gleich das nächste Bauteil
-          eingeben. Ist er fertig, prüfst du ihn, bevor etwas gespeichert wird. Gesucht wird
-          bei Mouser und im Netz; was dort fehlt, füllt die KI vor (gekennzeichnet).
-        </p>
-        <p class="hint jsonly">
-          Oder „Foto“: Nimm das Bauteil oder das Etikett der Tüte auf. Die KI liest daraus den
-          Suchbegriff. Der Vorschlag entsteht ein paar Sekunden nach dem Foto von selbst; für
-          ein weiteres Foto (bis zu {{ foto_max }}) tippe vorher auf „Weiteres Foto“.
+          Der Vorschlag wird im Hintergrund vorbereitet (Mouser, Netz, KI) und steht dann unten
+          zum Prüfen.<span class="jsonly"> Statt zu tippen: „Foto“ nimmt das Bauteil oder das
+          Etikett der Tüte auf, die KI liest daraus den Suchbegriff.</span>
         </p>
         <div class="suggest-actions">
           <button type="submit">Vorschlag erstellen</button>
@@ -41,9 +38,9 @@
           <div class="photos photo-thumbs"></div>
           <p class="photo-text" role="status"></p>
           <div class="suggest-actions">
-            <button type="button" data-photo-send>Jetzt erstellen</button>
-            <button type="button" class="quiet with-icon" data-photo-more>{{ icons.camera() }}<span>Weiteres Foto</span></button>
-            <button type="button" class="quiet" data-photo-cancel>Abbrechen</button>
+            <button type="button" data-photo-send>Vorschlag erstellen</button>
+            <button type="button" class="quiet with-icon" data-photo-more aria-label="Weiteres Foto aufnehmen">{{ icons.camera() }}<span>+ Foto</span></button>
+            <button type="button" class="quiet photo-cancel" data-photo-cancel aria-label="Fotos verwerfen" title="Fotos verwerfen">✕</button>
           </div>
         </div>
       </form>

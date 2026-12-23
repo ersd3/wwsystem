@@ -1,17 +1,17 @@
 # HANDOVER — Bauteile-Lagersystem „Lager“
 
-**Stand:** 2026-12-23, Version 0.11.0
+**Stand:** 2026-12-23, Version 0.12.0
 **Zuletzt bearbeitet von:** Claude Fable 5.2 (Claude Code), vorher Claude Opus 5.5
 **Vorgeschichte:** begonnen von einem lokalen LM-Studio-Agenten am 2026-11-11; die ganze Historie steht in Git.
 
 Dieses Dokument beschreibt den aktuellen Zustand. Regeln und Befehle in Kurzform stehen in
-[CLAUDE.md](CLAUDE.md), Konzept und Entscheidungen (D1–D37) in [KONZEPT.md](KONZEPT.md).
+[CLAUDE.md](CLAUDE.md), Konzept und Entscheidungen (D1–D38) in [KONZEPT.md](KONZEPT.md).
 
 ---
 
 ## 0. Einstieg für den nächsten Agenten
 
-**Stand in Git:** Alles bis Version 0.11.0 (Foto als Eingabe) ist committet und auf `main` gepusht.
+**Stand in Git:** Alles bis Version 0.12.0 (Suche nach Lagerfach) ist committet und auf `main` gepusht.
 **In Arbeit ist „Automatisch ergänzen“** (KONZEPT.md §6d, D25–D37). Fertig sind: das
 Grundgerüst „Vorschlag“ (Vorbereiten im Hintergrund), die Hinweise der KI mit Modellauswahl
 für alle (der Server lädt das Modell selbst, passend zum freien Grafikspeicher), Mouser als
@@ -31,7 +31,7 @@ git status --short
 .venv\Scripts\python.exe -m pytest tests -q
 ```
 
-- `pytest` muss 583 bestandene Tests melden. Wenn nicht, zuerst das klären.
+- `pytest` muss 609 bestandene Tests melden. Wenn nicht, zuerst das klären.
 - `git status` zeigt zwei Einträge, die **absichtlich nicht eingecheckt** sind und so bleiben,
   bis Lukas entscheidet (§10): `lager/categories.yaml` (geändert) und `lager/microcontroller/`
   (neu). Nicht committen, nicht zurücksetzen, nicht löschen. Die `config.yaml` taucht nicht
@@ -86,6 +86,7 @@ Lukas verwaltet privat eine große Sammlung elektronischer Bauteile. Das System 
 | – | Rückmeldung zu 0.6.0 (0.7.0): drei eigene Knöpfe mit neuem Design, eigene Seiten für Umbenennen und Löschen, Papierkorb-Seite mit Wiederherstellen, `config.yaml` lokal | fertig; von Lukas noch nicht ausprobiert |
 | A | Automatisch ergänzen (KONZEPT.md §6d): Vorschlag aus Mouser, KiCad-Bibliothek und lokaler KI-Recherche, Prüfseite | in Arbeit: Grundgerüst „Vorschlag“ (0.8.0, von Lukas ausprobiert, Wünsche umgesetzt), Hinweise der KI mit Modellauswahl (0.9.0, mit echtem Modell geprüft), Recherche über SearXNG und Vorausfüllen durch die KI (0.9.0–0.9.2, mit echten Diensten geprüft) Mouser (0.10.0, mit echtem Schlüssel geprüft) und Foto als Eingabe (0.11.0, mit echtem Modell und nachgebautem Etikett geprüft) fertig; offen: Probe am echten Handy, KiCad/3D, MCP (§9) |
 | – | Wünsche vom 2026-12-23 (0.11.0): Hinweis „gibt es schon im Lager“, größeres Notizen-Feld | fertig; von Lukas noch nicht ausprobiert |
+| – | Wünsche vom 2026-12-23 (0.12.0): Suche nach Lagerfach (Seite „Lagerfächer“, `?fach=`), Foto-Ablage ohne Wartezeit und kompakter | fertig; von Lukas noch nicht ausprobiert |
 | 3b | HTTPS mit Kamera-Scanner in der Seite und Startbildschirm | offen |
 | 4 | MCP-Server für die Datenpflege durch lokale Agenten | offen |
 | 5 | Mengen ein- und ausbuchen mit Verlauf | offen |
@@ -207,8 +208,9 @@ lassen, (B) KiCad-Dateien als Bibliothek bereitstellen.
   (neu), `tests/test_drafts.py`, `tests/test_server_write.py`, Doku.
   - **Foto als Eingabe (D36):** Knopf „Foto“ auf `/neu` neben „Vorschlag erstellen“
     (Kamera-App des Handys über ein Dateifeld, ohne HTTPS). `app.js` sammelt bis zu vier
-    Fotos, verkleinert sie auf 1600 Pixel und schickt sie fünf Sekunden nach dem letzten
-    Foto von selbst ab. `drafts.create_from_photos` legt den Vorschlag an (Fotos unter
+    Fotos in einer Ablage und verkleinert sie auf 1600 Pixel; abgeschickt wird mit dem
+    Knopf „Vorschlag erstellen“ dort (bis 0.11.0: von selbst nach fünf Sekunden).
+    `drafts.create_from_photos` legt den Vorschlag an (Fotos unter
     `images/`), `photo.stage` läuft als erste Stufe: Die KI liest die Beschriftung und
     bildet die Eingabe (Herkunft `photo`). `llm.chat_json` nimmt dafür Bilder an.
   - **Neu suchen:** `drafts.retry_with` (Seite, `lager draft retry`,
@@ -221,6 +223,17 @@ lassen, (B) KiCad-Dateien als Bibliothek bereitstellen.
     dem Häkchen bzw. `--trotzdem` an.
   - **Notizen:** Feld so hoch wie sein Inhalt (`_notes_rows`, 6 bis 30 Zeilen); auf der
     Bauteilseite bleiben die Zeilenumbrüche erhalten.
+- **0.12.0 (2026-12-23, Wünsche von Lukas, D38).** Geändert: `search.py`, `cli.py`,
+  `server/app.py`, `server/schemas.py`, Vorlagen `locations.html` (neu), `_results.html`,
+  `base.html`, `part.html`, `new.html`, `style.css`, `app.js`, `tests/test_locations.py`
+  (neu), `tests/test_photo.py`, `tests/test_cli.py`, `README.md`, Doku.
+  - **Suche nach Lagerfach:** `search.search(…, location=)`, `location_matches` (ein Fach
+    und alles darunter), `list_locations`. Seite `/faecher`, Startseite mit `?fach=`,
+    Link vom Lagerfach der Bauteilseite, `lager part search -l`, `lager location list`,
+    `GET /api/v1/parts?location=`, `GET /api/v1/locations`.
+  - **Foto-Ablage:** keine Wartezeit mehr; „Vorschlag erstellen“, „+ Foto“ und „✕“ in einer
+    Zeile, Vorschaubilder 64 px, das Textformular weicht der Ablage (`.has-photos`),
+    kürzere Hinweistexte auf `/neu`.
 
 ## 3. Arbeitsregeln
 
@@ -256,7 +269,8 @@ Python 3.14 ist für das Benutzerkonto installiert. Das venv liegt in `.venv` (n
 | `lager part move <TEIL> [-c <kategorie>] [-s <Unterkategorie>]` | verschieben; `-s ""` = direkt in die Kategorie |
 | `lager part remove <TEIL>` | Bauteil in den Papierkorb |
 | `lager part show <TEIL>` | `part.yaml` und Dateien aus dem Ordner zeigen |
-| `lager part search [begriff] [-c kategorie]` | im Index suchen |
+| `lager part search [begriff] [-c kategorie] [-l fach]` | im Index suchen; `-l A-03` zeigt, was in Fach A-03 und darunter liegt, `-l -` die Bauteile ohne Fach |
+| `lager location list [begriff]` | alle Lagerfächer mit Zahl und ersten Namen ihrer Bauteile |
 | `lager part attach <TEIL> <datei>… [--move]` | Dateien aufnehmen |
 | `lager part detach <TEIL> <datei>…` | Dateien in den Papierkorb |
 | `lager part open <TEIL> [--file PFAD \| --folder]` | Datenblatt, Datei oder Ordner öffnen |
@@ -343,7 +357,9 @@ src/lager/
   schema.sql        Schema des Index, reines SQL
   db.py             Index öffnen, Schema anlegen, Version prüfen
   indexer.py        Ordner einlesen (scan), Index aufbauen (rebuild), status, ensure_index
-  search.py         search, get_part, find_by_alias, list_categories, find_file — einfache dicts
+  search.py         search (auch nach Lagerfach), get_part, find_by_alias, list_categories,
+                    find_file, list_locations, location_matches, find_existing, existing_for
+                    („gibt es schon“) — einfache dicts
   cli.py            alle Befehle (Typer); main() stellt die Ausgabe auf UTF-8
   server/
     app.py          FastAPI: REST-API (/api/v1), /files, Seiten; create_app(root, cfg, config_path, bind_host);
@@ -379,6 +395,7 @@ tests/
                          KI und Recherche, Auswahlliste auf Seite, API und CLI (Attrappe `shop`)
   test_photo.py          Fotos als Eingabe: Bildformate, Stufe, neu suchen, Seiten, API, CLI
   test_duplicates.py     „Gibt es schon im Lager“: Kern, Seiten, API, CLI; Höhe des Notizen-Felds
+  test_locations.py      Suche nach Lagerfach: Kern, Startseite, Seite „Lagerfächer“, API, CLI
 tools/
   demo_server.py         Wegwerf-Lager mit Server für Sichtprüfungen im Browser (§7a); --ki mit LM Studio,
                          Websuche und Mouser; --mouser nur mit Mouser
@@ -476,8 +493,12 @@ config.yaml              Einstellungen dieses Rechners (nicht in Git, wird aus d
   baut `ensure_index` neu auf. Das Schema ist seit 0.2 unverändert (Version 1).
 - **JSON (D10):** Datensätze mit englischen Feldnamen (`part`, `name`, `category`, `subcategory`,
   `path`, `files[path, kind, ext, size, mtime]`), Rahmenfelder deutsch (`suche`, `anzahl`,
-  `treffer`, `teile`, `dateien`, `warnungen`, `geloescht`, `papierkorb`).
-- **Server-Routen:** lesend `/`, `/suche`, `/p/<teil>`, `/p/<teil>/bearbeiten`,
+  `treffer`, `teile`, `dateien`, `warnungen`, `geloescht`, `papierkorb`, seit 0.12.0 `fach`
+  in der Suche und `faecher`, `ohne_fach` in der Liste der Lagerfächer).
+- **Lagerfach (D38):** `fach` (Web), `--location` (CLI), `location` (API) beschränken auf
+  ein Fach und alles darunter (`search.location_matches`: gleicher Name oder Name plus
+  Trennzeichen; Groß/Klein egal). `-` (`search.NO_LOCATION`) heißt „ohne Lagerfach“.
+- **Server-Routen:** lesend `/` (auch `?fach=`), `/faecher`, `/api/v1/locations`, `/suche`, `/p/<teil>`, `/p/<teil>/bearbeiten`,
   `/p/<teil>/umbenennen`, `/p/<teil>/loeschen` (Rückfrage), `/neu`, `/etiketten`, `/papierkorb`,
   `/anmelden`, `/files/<pfad>`, `/api/v1/{health,parts,parts/<teil>,categories,index,trash}`,
   `/docs`. Schreibend `POST /neu`, `POST /p/<teil>/bearbeiten`, `POST /p/<teil>/umbenennen`,
@@ -630,8 +651,13 @@ Was sich bewährt hat:
 
 ## 8. Geprüft und nicht geprüft
 
-- **Geprüft:** `pytest` → 583 Tests bestehen (darunter Mouser 46, Recherche 32, Fotos 30,
-  „gibt es schon“ und Notizen 25). Das
+- **Geprüft:** `pytest` → 609 Tests bestehen (darunter Mouser 46, Recherche 32, Fotos 30,
+  „gibt es schon“ und Notizen 25, Lagerfächer 26). Das
+- **0.12.0 im Browser geprüft (2026-12-23, 375 px, Wegwerf-Lager):** Seite „Lagerfächer“,
+  Startseite mit `?fach=A-03` (Filterzeile, Kategorien bleiben im Fach), kein Überlauf.
+  Foto-Ablage mit zwei Fotos: kein Herunterzählen, drei Knöpfe in einer Zeile, Kasten
+  222 px hoch, „Vorschlag erstellen“ schickt ab und leitet weiter. Keine Fehler in Konsole
+  und Server-Protokoll.
   PDF-Lesen wird mit einem im Test erzeugten echten PDF geprüft.
 - **Mouser mit echtem Schlüssel geprüft (2026-12-23):** die Suche für neun Eingaben
   (Ergebnisse in KONZEPT.md §6d „Mouser“); im Browser bei 375 px mit
@@ -765,7 +791,7 @@ man erkennt, dass er fertig ist.
      auf der Händlertüte.
    **Als Nächstes, nach Absprache mit Lukas:**
    - **Rückmeldung zur Foto-Funktion einarbeiten,** sobald Lukas sie am Handy benutzt hat
-     (Wartezeit von fünf Sekunden, Zahl der Fotos, Lesbarkeit echter Bauteile).
+     (Zahl der Fotos, Lesbarkeit echter Bauteile, Ablage auf dem Handy).
    - **Bild je Bauteil** (Wunsch von Lukas vom 2026-12-23 „für später“, noch kein Auftrag):
      KONZEPT.md §10, Idee C. Die Fotos liegen schon in `images/` des Bauteils.
    - **Recherche mit echten Bauteilen nachschärfen** (Ergebnisse der echten Läufe in
@@ -803,7 +829,7 @@ man erkennt, dass er fertig ist.
 - **Test-Bauteile im Beispiel-Lager:** Unter `lager/microcontroller/` liegen drei Bauteile aus
   Lukas' Test, eines mit einem Datenblatt eines Herstellers. Sie sind nicht eingecheckt. Sollen
   sie ins Beispiel-Lager oder wieder weg?
-- **Foto als Eingabe:** Passt die Wartezeit von fünf Sekunden vor dem Erstellen? Reichen
+- **Foto als Eingabe:** Reichen
   vier Fotos? Soll der Knopf auch in die Kopfzeile? Soll am Handy auch die Galerie gehen
   (heute öffnet der Knopf nur die Kamera)?
 - **Bild je Bauteil** (Lukas: „später“): Wann, und woher kommt das Bild bei Teilen ohne Foto?

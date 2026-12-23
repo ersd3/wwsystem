@@ -191,6 +191,26 @@ Lagerfach und die Dateinamen im Bauteil-Ordner (`pdf` findet also alle Bauteile 
 Vorn stehen Treffer, deren Bezeichnung der ganzen Eingabe entspricht oder mit ihr beginnt
 (`arduino mega`), danach die, die mit dem ersten Begriff beginnen.
 
+**Suche nach Lagerfach (0.12.0, D38, Wunsch von Lukas vom 2026-12-23):** sehen, was an einem
+bestimmten Platz liegt.
+
+- **Ein Fach und alles darunter:** `A-03` zeigt die Bauteile in `A-03`, `A-03-1`, `A-03-2`,
+  aber nicht in `A-031` (nach dem Namen muss ein Trennzeichen kommen). Groß/Klein und
+  doppelte Leerzeichen sind egal. `-` steht für „ohne Lagerfach“.
+- **Web:** In der Zeile der Kategorien führt „Fächer“ zur Seite `/faecher`: alle Fächer mit
+  der Zahl und den ersten Namen ihrer Bauteile, sortiert wie beschriftet (A-2 vor A-10),
+  dazu „Fach öffnen“ (frei eintippen) und „Bauteile ohne Lagerfach“. Ein Fach öffnet die
+  Startseite mit `?fach=…`; dort bleiben Suchfeld und Kategorien im Fach, „Filter aufheben“
+  führt zurück. Das Lagerfach auf der Bauteilseite ist ein Link dorthin. „QR-Etiketten für
+  diese Auswahl“ gilt dann für genau diese Bauteile.
+- **CLI:** `lager part search -l <Fach>`, `lager location list [Begriff]`. **API:**
+  `GET /api/v1/parts?location=<Fach>`, `GET /api/v1/locations`. Die Antwort der Suche nennt
+  das Fach im neuen Rahmenfeld `fach`.
+- **Kein neues Feld, kein neues Schema:** Verglichen wird das Feld `location` der
+  `part.yaml`, wie es ist. Fächer, die sich nur in Groß/Klein unterscheiden, zählen als
+  eines (gezeigt wird die häufigste Schreibweise). Ein festes Schema für Fächer gibt es
+  weiter nicht (offene Frage in HANDOVER.md §10).
+
 ## 6b. Bauteile und Dateien verwalten (Phase 1, erweitert in 0.6.0 und 0.7.0 — umgesetzt)
 
 Drei Wege führen zum selben Ergebnis im Ordner: die CLI, die Web-Oberfläche und der Explorer.
@@ -793,11 +813,13 @@ und mehr als ein Foto soll möglich sein.
   es die Kamera-App (Rückkamera); Auslösen und „OK“ gehören zur Kamera-App. Das geht ohne
   HTTPS. Am PC öffnet derselbe Knopf die Dateiauswahl; so gehen auch Screenshots einer
   Shop-Seite (Grundsatz 6).
-- **Von selbst, mit Bedenkzeit:** Nach dem Foto zeigt die Seite ein Vorschaubild und zählt fünf
-  Sekunden herunter; dann entsteht der Vorschlag ohne weiteres Zutun. „Weiteres Foto“ hält das
-  an und nimmt noch eines dazu (bis zu vier, etwa Bauteil und Etikett der Tüte), danach zählt
-  sie neu. „Jetzt erstellen“ kürzt ab, „Abbrechen“ verwirft die Fotos. Ohne JavaScript ist es
-  ein normales Formular mit eigenem Knopf.
+- **Ablage statt Wartezeit (seit 0.12.0, Wunsch von Lukas vom 2026-12-23):** Nach dem Foto
+  zeigt die Seite die Vorschaubilder und drei Knöpfe in einer Zeile: „Vorschlag erstellen“
+  schickt die Fotos ab, „+ Foto“ nimmt noch eines dazu (bis zu vier, etwa Bauteil und Etikett
+  der Tüte), „✕“ verwirft sie. Solange Fotos in der Ablage liegen, ist das Textformular
+  ausgeblendet; am Handy passt so alles auf einen Blick. In 0.11.0 entstand der Vorschlag
+  fünf Sekunden nach dem Foto von selbst; das wollte Lukas nicht. Ohne JavaScript ist es ein
+  normales Formular mit eigenem Knopf.
 - **Verkleinern im Browser:** Vor dem Senden rechnet die Seite jedes Foto auf höchstens
   1600 Pixel Kantenlänge herunter und speichert es als JPEG neu. Das spart Zeit im WLAN und
   beim Modell, entfernt die Angaben in der Bilddatei (Ort, Gerät) und braucht kein neues
@@ -1075,7 +1097,7 @@ beliebigen SQLite-Browser vollständig lesen und sinnvoll bearbeiten lassen.
 | – | Verwalten (Wünsche aus dem ersten größeren Test, 2026-11-14) | ✅ Bezeichnungen mit Leerzeichen und Kleinbuchstaben, Unterkategorien, Umbenennen, Verschieben, Bauteile und Dateien löschen (Papierkorb), Hochladen gleich nach der Auswahl mit Fortschritt, Ordner-Auswahlfenster für den Lager-Ordner (§6b, §7) |
 | – | Rückmeldung zu 0.6.0 (2026-11-26) | ✅ Bauteilseite mit drei eigenen Knöpfen (Bearbeiten, Umbenennen, Löschen) und eigenen Seiten, Papierkorb als Seite mit Wiederherstellen, `config.yaml` nur noch lokal mit Vorlage `config.example.yaml` (0.7.0) |
 | A | Automatisch ergänzen: Vorschlag aus Mouser, KiCad-Bibliothek und lokaler KI-Recherche, Prüfseite, Foto als Eingabe (§6d) | in Arbeit: Schritt 0 Modelle getestet (2026-11-27); Schritt 1 Grundgerüst „Vorschlag“ ✅ (0.8.0); Schritt 2 Mouser ✅ (0.10.0, mit echtem Schlüssel geprüft; DigiKey später); Schritt 3 Hinweise der KI mit Modellauswahl ✅ (0.9.0); Schritt 5 Recherche über SearXNG ✅ (0.9.0–0.9.2, SearXNG in Betrieb); KI füllt vor ✅ (0.9.2); Schritt 6 Foto als Eingabe ✅ (0.11.0, mit echtem Modell und nachgebautem Etikett geprüft); offen: Schritt 4 KiCad/3D, Schritt 7 MCP |
-| – | Wünsche vom 2026-12-23 | ✅ Hinweis „gibt es schon im Lager“ beim Anlegen und bei Vorschlägen, größeres Notizen-Feld (0.11.0, D37) |
+| – | Wünsche vom 2026-12-23 | ✅ Hinweis „gibt es schon im Lager“ beim Anlegen und bei Vorschlägen, größeres Notizen-Feld (0.11.0, D37); Suche nach Lagerfach mit Seite „Lagerfächer“, Foto-Ablage ohne Wartezeit und kompakter (0.12.0, D38) |
 | 3b | HTTPS mit Kamera-Scanner in der Seite und Startbildschirm (PWA) | offen |
 | 4 | MCP-Server für die Datenpflege durch lokale Agenten | geht in Schritt 7 von §6d auf |
 | 5 | Mengen ein- und ausbuchen mit Verlauf (`movements`) | offen |
@@ -1158,5 +1180,6 @@ eigenes Foto (Bild vom Händler nur mit dessen Erlaubnis)?
 | D33 | 2026-11-29 | SearXNG läuft mit Docker auf Lukas' PC (nur 127.0.0.1:8888, Schlüssel lokal in `.env`); Einrichtung von WSL und Docker Desktop macht Lukas selbst. PDF-Leser `pypdf`: die Recherche liest das Datenblatt zuerst. Entscheidung von Lukas |
 | D34 | 2026-11-29 | Die KI füllt Bezeichnung, Kategorie, Unterkategorie, Beschreibung, Hersteller und Aliase vor (Herkunft „Vorschlag der KI“, ohne Beleg, Warnfarbe); belegte Werte und Schnittstellen haben Vorrang. Notizen frei formuliert (technische Daten, Funktionsweise) mit Vermerk „KI-Zusammenfassung, ohne Gewähr“: einzige Ausnahme von „Nichts erfinden“. Festlegung von Lukas |
 | D35 | 2026-12-23 | Mouser als Stufe zwischen den Suchbegriffen der KI und der Recherche (Auftrag von Lukas). Übernommen wird von selbst nur ein Teil, dessen Bestellnummer genau der Eingabe entspricht; ein Suchbegriff der KI oder die Stichwortsuche ergeben nur eine Auswahlliste, aus der Lukas einen Treffer übernimmt (gefiltert auf Treffer, in denen ein Suchbegriff als Ganzes vorkommt). Module und Standardbauteile werden nur genau gesucht. Die Recherche füllt danach nur die Lücken. Fehler bei Mouser halten einen Vorschlag nicht auf. Ohne Bilder, Preise und Bestand. Abweichung von der Folgerung vom 2026-12-04 (KI-Suchbegriff wählt vor): Vorschlag von Claude, Lukas kann sie umstellen lassen (s. §6d „Stand: Mouser“) |
-| D36 | 2026-12-23 | Foto als Eingabe (Auftrag von Lukas): Knopf „Foto“ auf „Neues Bauteil“ neben „Vorschlag erstellen“; die Kamera-App des Handys nimmt auf, die Seite verkleinert und sendet. Der Vorschlag entsteht fünf Sekunden nach dem Foto von selbst; „Weiteres Foto“ nimmt bis zu vier auf (Verbindung der beiden Wünsche „von selbst“ und „mehr als ein Foto“: Vorschlag von Claude). Erste Stufe `photo.py`: Die KI liest die Beschriftung und bildet den Suchbegriff, Herkunft `photo` („aus dem Foto gelesen“, ohne Beleg). Ohne lesbare Bezeichnung endet das Vorbereiten dort. „Mit anderem Suchbegriff neu suchen“ legt einen neuen Vorschlag an und schiebt den alten in den Papierkorb. Die Fotos kommen beim Speichern zum Bauteil (s. §6d „Stand: Foto als Eingabe“) |
+| D36 | 2026-12-23 | Foto als Eingabe (Auftrag von Lukas): Knopf „Foto“ auf „Neues Bauteil“ neben „Vorschlag erstellen“; die Kamera-App des Handys nimmt auf, die Seite verkleinert und sendet. Der Vorschlag entstand in 0.11.0 fünf Sekunden nach dem Foto von selbst (seit 0.12.0 mit dem Knopf in der Ablage, D38); „Weiteres Foto“ nimmt bis zu vier auf (Verbindung der beiden Wünsche „von selbst“ und „mehr als ein Foto“: Vorschlag von Claude). Erste Stufe `photo.py`: Die KI liest die Beschriftung und bildet den Suchbegriff, Herkunft `photo` („aus dem Foto gelesen“, ohne Beleg). Ohne lesbare Bezeichnung endet das Vorbereiten dort. „Mit anderem Suchbegriff neu suchen“ legt einen neuen Vorschlag an und schiebt den alten in den Papierkorb. Die Fotos kommen beim Speichern zum Bauteil (s. §6d „Stand: Foto als Eingabe“) |
 | D37 | 2026-12-23 | Doppelte Bauteile vermeiden (Wunsch von Lukas): Beim Anlegen und bei Vorschlägen zeigt das Programm Bauteile, die es unter derselben Bezeichnung oder einem Alias schon gibt (Schreibweise egal), dazu ähnliche als Hinweis. Seite und CLI legen bei einem sicheren Treffer nur mit ausdrücklichem „trotzdem“ an. Notizen-Feld so hoch wie sein Inhalt (s. §6d) |
+| D38 | 2026-12-23 | Suche nach Lagerfach (Wunsch von Lukas): `fach` beschränkt die Suche auf ein Fach und alles darunter (A-03 enthält A-03-2, nicht A-031); Seite „Lagerfächer“ mit allen Fächern, Link vom Lagerfach der Bauteilseite, CLI `part search -l` und `location list`, API `parts?location=` und `/locations`. Ohne neues Feld und ohne Schema für Fächer. Dazu: Die Wartezeit von fünf Sekunden nach einem Foto entfällt, erstellt wird mit dem Knopf in der Ablage (Wunsch von Lukas, ändert D36) (s. §6a, §6d) |

@@ -1,18 +1,29 @@
 {# Kategorien und Trefferliste. Wird in index.html eingebunden und von /suche einzeln geliefert. #}
+{# `fach` beschränkt auf ein Lagerfach (und alles darunter); die Kategorien behalten es bei. #}
+{% set fach = fach | default("") %}
 <nav class="chips" aria-label="Kategorien">
   <a class="chip{% if not kategorie %} active{% endif %}"
-     href="/{% if q %}?q={{ q | urlencode }}{% endif %}">Alle</a>
+     href="/{% if q or fach %}?{% endif %}{% if q %}q={{ q | urlencode }}{% endif %}{% if q and fach %}&amp;{% endif %}{% if fach %}fach={{ fach | urlencode }}{% endif %}">Alle</a>
+  <a class="chip chip-place{% if fach %} active{% endif %}" href="/faecher">Fächer</a>
   {% for k in kategorien %}
   <a class="chip{% if kategorie == k.id %} active{% endif %}"
-     href="/?kategorie={{ k.id | urlencode }}{% if q %}&amp;q={{ q | urlencode }}{% endif %}">
+     href="/?kategorie={{ k.id | urlencode }}{% if q %}&amp;q={{ q | urlencode }}{% endif %}{% if fach %}&amp;fach={{ fach | urlencode }}{% endif %}">
     {{ k.label }} <span class="count">{{ k.parts }}</span>
   </a>
   {% endfor %}
 </nav>
 
+{% set ort = "ohne Lagerfach" if fach == kein_fach | default("-") else "in Fach „" ~ fach ~ "“" %}
+{% if fach %}
+<p class="place-filter">
+  <span>Lagerfach: <strong>{{ "ohne" if fach == kein_fach | default("-") else fach }}</strong></span>
+  <a href="/{% if q or kategorie %}?{% endif %}{% if kategorie %}kategorie={{ kategorie | urlencode }}{% endif %}{% if q and kategorie %}&amp;{% endif %}{% if q %}q={{ q | urlencode }}{% endif %}">Filter aufheben</a>
+  <a href="/faecher">anderes Fach</a>
+</p>
+{% endif %}
 {% if treffer %}
 <p class="summary">
-  {{ treffer | length }} {{ "Bauteil" if treffer | length == 1 else "Bauteile" }}{% if q %} für „{{ q }}“{% endif %}
+  {{ treffer | length }} {{ "Bauteil" if treffer | length == 1 else "Bauteile" }}{% if q %} für „{{ q }}“{% endif %}{% if fach %} {{ ort }}{% endif %}
 </p>
 <ul class="cards">
   {% for t in treffer %}
@@ -37,10 +48,17 @@
   {% endfor %}
 </ul>
 <p class="small">
+  {% if fach %}
+  {# Die Etiketten-Seite kennt kein Fach: deshalb die Bauteile einzeln mitgeben. #}
+  <a href="/etiketten?{% for t in treffer %}teil={{ t.part | urlencode }}{% if not loop.last %}&amp;{% endif %}{% endfor %}">QR-Etiketten für diese Auswahl</a>
+  {% else %}
   <a href="/etiketten?{% if q %}q={{ q | urlencode }}&amp;{% endif %}{% if kategorie %}kategorie={{ kategorie | urlencode }}{% endif %}">QR-Etiketten für diese Auswahl</a>
+  {% endif %}
 </p>
 {% else %}
 <p class="empty">
-  {% if q %}Keine Treffer für „{{ q }}“.{% else %}In dieser Auswahl gibt es noch keine Bauteile.{% endif %}
+  {% if fach and q %}Keine Treffer für „{{ q }}“ {{ ort }}.
+  {% elif fach %}{{ "Jedes Bauteil hat ein Lagerfach." if fach == kein_fach | default("-") else "In Fach „" ~ fach ~ "“ liegt kein Bauteil." }}
+  {% elif q %}Keine Treffer für „{{ q }}“.{% else %}In dieser Auswahl gibt es noch keine Bauteile.{% endif %}
 </p>
 {% endif %}

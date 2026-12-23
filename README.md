@@ -45,6 +45,8 @@ in der Kategorie und wird bei Bedarf angelegt.
 lager part search irlz44n
 lager part search mosfet 100 --category mosfets
 lager part search irlz44n --json
+lager part search --location A-03        # was liegt in Fach A-03 (und darunter)
+lager location list                      # alle Lagerfächer mit ihren Bauteilen
 ```
 
 Gesucht wird in Bezeichnung, Beschreibung, Hersteller, Aliasen, Tags, Kategorie, Lagerfach

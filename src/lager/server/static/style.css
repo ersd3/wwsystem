@@ -185,10 +185,13 @@ button.chip:active { background: var(--bg); }
 .stack .suggest-actions button { margin-top: 0; }
 .js #fotos { display: none; }
 .photo-form { margin: 0; }
-.photo-tray {
-  display: grid; gap: 8px; margin-top: 12px; padding: 12px;
-  background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius);
-}
+.photo-tray { display: grid; gap: 8px; margin-top: 8px; }
+.photo-tray .photos img { width: 64px; height: 64px; }
+.photo-tray .suggest-actions { flex-wrap: nowrap; gap: 8px; }
+.photo-tray button { padding-left: 14px; padding-right: 14px; white-space: nowrap; }
+.photo-tray .photo-cancel { margin-left: auto; padding-left: 12px; padding-right: 12px; }
+/* Mit Fotos in der Ablage weicht das Textformular: kompakt auf dem Handy. */
+.suggest.has-photos .text-form { display: none; }
 .photo-tray[hidden] { display: none; }
 .photo-tray .suggest-actions { margin-top: 0; }
 .photo-text { margin: 0; }
@@ -331,6 +334,20 @@ main:has(.sheets) { max-width: 900px; }
   border: 1px solid var(--line); border-radius: 999px;
 }
 .chip.active { color: var(--accent-text); background: var(--accent); border-color: var(--accent); }
+/* Lagerfächer: der Weg zur Liste der Fächer, der gesetzte Filter, das Feld „Fach öffnen“. */
+.chip-place { border-style: dashed; }
+.place-filter {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin: 10px 0 0; padding: 8px 12px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.place-filter span { margin-right: auto; overflow-wrap: anywhere; }
+.place-open { display: grid; gap: 6px; margin: 12px 0 4px; }
+.place-open label { color: var(--muted); font-size: .9rem; }
+.place-row { display: flex; gap: 8px; }
+.place-row input {
+  flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 8px 12px; font: inherit;
+  color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+}
 .count { opacity: .7; font-size: .85em; }
 
 .summary, .empty { color: var(--muted); margin: 12px 0; }

@@ -55,7 +55,7 @@
         <dt>Kategorie</dt>
         <dd><a href="/?kategorie={{ teil.category | urlencode }}">{{ teil.category_label }}</a>{% if teil.subcategory %} / {{ teil.subcategory }}{% endif %}</dd>
         {% if teil.manufacturer %}<dt>Hersteller</dt><dd>{{ teil.manufacturer }}</dd>{% endif %}
-        {% if teil.location %}<dt>Lagerfach</dt><dd>{{ teil.location }}</dd>{% endif %}
+        {% if teil.location %}<dt>Lagerfach</dt><dd><a href="/?fach={{ teil.location | urlencode }}" title="Zeigen, was in diesem Fach liegt">{{ teil.location }}</a></dd>{% endif %}
         <dt>Menge</dt><dd>{{ teil.quantity }} {{ teil.unit }}</dd>
         {% if teil.aliases %}<dt>Aliase</dt><dd>{{ teil.aliases | join(", ") }}</dd>{% endif %}
         {% if teil.tags %}

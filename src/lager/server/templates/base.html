@@ -16,6 +16,7 @@
       <input type="search" name="q" value="{{ q }}" placeholder="Bauteil, Alias, Tag …"
              aria-label="Suche" autocomplete="off" autocapitalize="off" spellcheck="false">
       {% if kategorie %}<input type="hidden" name="kategorie" value="{{ kategorie }}">{% endif %}
+      {% if fach %}<input type="hidden" name="fach" value="{{ fach }}">{% endif %}
       <button type="submit">Suchen</button>
     </form>
     {% if not schreibschutz %}

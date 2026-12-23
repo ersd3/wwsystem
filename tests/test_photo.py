@@ -295,6 +295,8 @@ def test_foto_knopf_auf_neues_bauteil(client):
     assert 'action="/neu/foto"' in page and 'enctype="multipart/form-data"' in page
     assert 'name="fotos" accept="image/*" capture="environment" multiple' in page
     assert f'data-max="{photo.MAX_PHOTOS}"' in page
+    # Kein Herunterzählen: Erstellt wird mit dem Knopf in der Ablage (Wunsch von Lukas).
+    assert "data-photo-send>Vorschlag erstellen</button>" in page
     # Ohne JavaScript: ein normales Formular mit eigenem Knopf.
     assert "Vorschlag aus Fotos erstellen" in page
 
@@ -310,7 +312,7 @@ def test_fotos_hochladen_und_pruefen(server, lager_voll, monkeypatch):
     (draft,) = drafts.entries(lager_voll)
     assert sent.headers["location"] == f"/neu?hinweis=vorschlag&entwurf={draft.id}"
     page = client.get(sent.headers["location"]).text
-    assert "Die 2 Fotos werden im Hintergrund ausgewertet" in page
+    assert "Die 2 Fotos werden ausgewertet. Der Vorschlag steht gleich unten zum Prüfen." in page
     assert '<span class="draft-name">Foto</span>' in page
     assert " autofocus" not in page  # am Handy soll nach dem Foto keine Tastatur aufgehen
 

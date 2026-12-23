@@ -101,7 +101,7 @@ def test_part_search_ohne_treffer_ist_kein_fehler(run):
     assert result.exit_code == 0
     assert "Keine Treffer" in result.stdout
     data = json.loads(run("part", "search", "gibtsnicht", "--json").stdout)
-    assert data == {"suche": "gibtsnicht", "kategorie": "", "anzahl": 0, "treffer": []}
+    assert data == {"suche": "gibtsnicht", "kategorie": "", "fach": "", "anzahl": 0, "treffer": []}
 
 
 def test_part_search_kategorie(run):

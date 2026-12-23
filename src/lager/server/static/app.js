@@ -232,13 +232,14 @@ document.addEventListener('submit', function (event) {
 })();
 
 // Fotos als Eingabe (Seite „Neues Bauteil“): Der Knopf „Foto“ öffnet am Handy die Kamera.
-// Nach dem Foto zählt die Seite ein paar Sekunden herunter und erstellt dann den Vorschlag;
-// „Weiteres Foto“ hält das an und nimmt noch eines dazu. Vor dem Senden werden die Fotos
-// verkleinert: Das geht schneller und entfernt die Angaben in der Bilddatei (Ort, Gerät).
+// Die Fotos sammeln sich in einer Ablage (bis zu data-max); „Vorschlag erstellen“ schickt sie
+// ab, „+ Foto“ nimmt noch eines dazu. Vor dem Senden werden sie verkleinert: Das geht
+// schneller und entfernt die Angaben in der Bilddatei (Ort, Gerät).
 (function () {
   var form = document.getElementById('foto-form');
   if (!form || !window.FormData || !window.XMLHttpRequest || !window.URL) return;
 
+  var section = document.getElementById('ergaenzen');
   var input = form.querySelector('input[type="file"]');
   var tray = form.querySelector('.photo-tray');
   var thumbs = form.querySelector('.photo-thumbs');
@@ -247,34 +248,27 @@ document.addEventListener('submit', function (event) {
   var send = form.querySelector('[data-photo-send]');
   var cancel = form.querySelector('[data-photo-cancel]');
   var MAX = parseInt(form.getAttribute('data-max'), 10) || 4;
-  var WAIT = 5; // Sekunden bis zum Erstellen
   var EDGE = 1600; // längste Kante nach dem Verkleinern, in Pixeln
 
   var photos = [];
   var urls = [];
-  var timer = null;
-  var left = 0;
   var busy = false;
   var problem = '';
-
-  function stop() {
-    clearInterval(timer);
-    timer = null;
-  }
 
   function count() {
     return photos.length === 1 ? '1 Foto' : photos.length + ' Fotos';
   }
 
   function show() {
-    tray.hidden = photos.length === 0 && !problem;
+    var open = photos.length > 0 || !!problem;
+    tray.hidden = !open;
+    if (section) section.classList.toggle('has-photos', photos.length > 0);
     more.disabled = busy || photos.length >= MAX;
     send.disabled = busy || photos.length === 0;
     cancel.disabled = busy;
     if (busy) return;
     if (problem) text.textContent = problem;
-    else if (timer) text.textContent = count() + ' · Der Vorschlag wird in ' + left + ' s erstellt.';
-    else text.textContent = count() + ' · bereit.';
+    else text.textContent = count() + (photos.length >= MAX ? ' (mehr gehen nicht)' : '');
   }
 
   function draw() {
@@ -289,17 +283,6 @@ document.addEventListener('submit', function (event) {
       image.src = url;
       thumbs.appendChild(image);
     });
-  }
-
-  function countdown() {
-    stop();
-    left = WAIT;
-    timer = setInterval(function () {
-      left -= 1;
-      if (left <= 0) submit();
-      else show();
-    }, 1000);
-    show();
   }
 
   // Verkleinert ein Foto auf EDGE Pixel und speichert es als JPEG neu. Geht das nicht
@@ -329,7 +312,6 @@ document.addEventListener('submit', function (event) {
 
   function submit() {
     if (busy || !photos.length) return;
-    stop();
     busy = true;
     problem = '';
     show();
@@ -379,17 +361,16 @@ document.addEventListener('submit', function (event) {
     problem = photos.length + added.length > MAX ? 'Höchstens ' + MAX + ' Fotos je Vorschlag.' : '';
     photos = photos.concat(added).slice(0, MAX);
     draw();
-    if (problem) { stop(); show(); } else countdown();
+    show();
+    send.focus();
   });
   more.addEventListener('click', function () {
-    stop();
     problem = '';
     show();
     input.click();
   });
   send.addEventListener('click', submit);
   cancel.addEventListener('click', function () {
-    stop();
     photos = [];
     problem = '';
     draw();

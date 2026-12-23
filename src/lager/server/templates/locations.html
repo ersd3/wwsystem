@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Lagerfächer – Lager{% endblock %}
+{% block main %}
+  {# Was liegt wo? Jedes Fach führt zur Suche mit ?fach=…; die zeigt auch alles darunter. #}
+  <article class="detail">
+    <h1>Lagerfächer</h1>
+    <p class="lead-small">
+      Was liegt wo? Ein Fach zeigt auch alles darunter: „A-03“ enthält „A-03-1“ und „A-03-2“.
+    </p>
+    <form action="/" method="get" class="place-open" role="search">
+      <label for="fach">Fach öffnen</label>
+      <div class="place-row">
+        <input id="fach" type="text" name="fach" value="" required placeholder="z. B. A-03"
+               autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button type="submit">Anzeigen</button>
+      </div>
+    </form>
+
+    {% if faecher %}
+    <p class="summary">{{ faecher | length }} {{ "Fach" if faecher | length == 1 else "Fächer" }} mit Bauteilen</p>
+    <ul class="cards">
+      {% for f in faecher %}
+      <li class="card">
+        <a class="card-main" href="/?fach={{ f.location | urlencode }}">
+          <span class="part">{{ f.location }}</span>
+          <span class="name">{{ f.names | join(", ") }}{% if f.parts > f.names | length %} und {{ f.parts - f.names | length }} weitere{% endif %}</span>
+          <span class="meta">{{ f.parts }} {{ "Bauteil" if f.parts == 1 else "Bauteile" }}</span>
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="empty">Noch hat kein Bauteil ein Lagerfach. Es lässt sich beim Anlegen oder unter „Bearbeiten“ eintragen.</p>
+    {% endif %}
+    {% if ohne_fach %}
+    <p class="small">
+      <a href="/?fach={{ kein_fach | urlencode }}">{{ ohne_fach }} {{ "Bauteil" if ohne_fach == 1 else "Bauteile" }} ohne Lagerfach</a>
+    </p>
+    {% endif %}
+  </article>
+{% endblock %}

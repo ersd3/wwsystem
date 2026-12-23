@@ -265,8 +265,21 @@ class TrashRestoreResult(BaseModel):
 class SearchResult(BaseModel):
     suche: str
     kategorie: str
+    fach: str = ""  # Lagerfach, auf das die Suche beschränkt war
     anzahl: int
     treffer: List[Part]
+
+
+class Location(BaseModel):
+    location: str  # Lagerfach, wie es am Bauteil steht
+    parts: int  # Zahl der Bauteile in genau diesem Fach
+    names: List[str]  # die ersten Bezeichnungen darin
+
+
+class LocationList(BaseModel):
+    anzahl: int
+    faecher: List[Location]
+    ohne_fach: int  # Bauteile ohne Lagerfach
 
 
 class Category(BaseModel):

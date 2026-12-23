@@ -52,6 +52,8 @@ index_app = typer.Typer(help="Such-Index (SQLite) verwalten. Er wird aus den Ord
 app.add_typer(root_app, name="root")
 app.add_typer(cat_app, name="category")
 app.add_typer(part_app, name="part")
+loc_app = typer.Typer(help="Lagerfächer: was liegt wo.")
+app.add_typer(loc_app, name="location")
 qr_app = typer.Typer(help="QR-Codes für Etiketten: Adresse festlegen, Bilder erzeugen.")
 app.add_typer(index_app, name="index")
 app.add_typer(qr_app, name="qr")
@@ -615,16 +617,12 @@ def part_detach(
     )
 
 
-@part_app.command("search")
-def part_search(
-    begriff: str = typer.Argument(
-        "", help="Suchbegriffe (alle müssen vorkommen). Leer = alle Bauteile."
-    ),
-    category: str = typer.Option("", "--category", "-c", help="Nur in dieser Kategorie-ID"),
-    limit: int = typer.Option(50, "--limit", help="Höchstzahl der Treffer"),
+@loc_app.command("list")
+def location_list(
+    begriff: str = typer.Argument("", help="Nur Fächer, in deren Namen dieser Text vorkommt"),
     as_json: bool = typer.Option(False, "--json"),
 ) -> None:
-    """Sucht Bauteile im Index (Bezeichnung, Name, Hersteller, Aliase, Tags, Kategorie, Dateinamen)."""
+    """Listet die Lagerfächer mit ihren Bauteilen. Ein Fach ansehen: lager part search -l <Fach>."""
     root = _require_root()
     try:
         indexer.ensure_index(root, load_config())
@@ -632,18 +630,65 @@ def part_search(
     except dbmod.IndexDbError as e:
         _fail(str(e))
     try:
-        hits = searchmod.search(conn, begriff, category or None, limit)
+        found = searchmod.list_locations(conn, begriff)
+    finally:
+        conn.close()
+    if as_json:
+        _print({"anzahl": len(found["faecher"]), **found}, True)
+        return
+    if not found["faecher"]:
+        typer.echo(f"Kein Lagerfach mit: {begriff}" if begriff else "Noch hat kein Bauteil ein Lagerfach.")
+    for item in found["faecher"]:
+        more = item["parts"] - len(item["names"])
+        names = ", ".join(item["names"]) + (f" und {more} weitere" if more else "")
+        typer.echo(f"{item['location']}  ({item['parts']})  {names}")
+    if found["ohne_fach"] and not begriff:
+        typer.echo(f"Ohne Lagerfach: {found['ohne_fach']}  (ansehen: lager part search -l -)")
+
+
+@part_app.command("search")
+def part_search(
+    begriff: str = typer.Argument(
+        "", help="Suchbegriffe (alle müssen vorkommen). Leer = alle Bauteile."
+    ),
+    category: str = typer.Option("", "--category", "-c", help="Nur in dieser Kategorie-ID"),
+    location: str = typer.Option(
+        "", "--location", "-l",
+        help='Nur in diesem Lagerfach und darunter (A-03 findet auch A-03-2); "-" = ohne Fach',
+    ),
+    limit: int = typer.Option(50, "--limit", help="Höchstzahl der Treffer"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Sucht Bauteile im Index (Bezeichnung, Name, Hersteller, Aliase, Tags, Kategorie, Dateinamen).
+
+    Mit --location: was in einem Lagerfach liegt (siehe auch `lager location list`).
+    """
+    root = _require_root()
+    try:
+        indexer.ensure_index(root, load_config())
+        conn = dbmod.connect(root, create=False)
+    except dbmod.IndexDbError as e:
+        _fail(str(e))
+    try:
+        hits = searchmod.search(conn, begriff, category or None, limit, location or None)
     finally:
         conn.close()
 
     if as_json:
         _print(
-            {"suche": begriff, "kategorie": category, "anzahl": len(hits), "treffer": hits},
+            {
+                "suche": begriff, "kategorie": category, "fach": location,
+                "anzahl": len(hits), "treffer": hits,
+            },
             True,
         )
         return
     if not hits:
-        typer.echo(f"Keine Treffer für: {begriff}" if begriff else "Keine Bauteile im Index.")
+        if location:
+            where = "ohne Lagerfach" if location.strip() == searchmod.NO_LOCATION else f"in Fach {location}"
+            typer.echo(f"Keine Treffer {where}" + (f" für: {begriff}" if begriff else "."))
+        else:
+            typer.echo(f"Keine Treffer für: {begriff}" if begriff else "Keine Bauteile im Index.")
         return
     for hit in hits:
         typer.echo(f"{hit['part']}  ·  {hit['category_label']}  ·  {hit['name']}")

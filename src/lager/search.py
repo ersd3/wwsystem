@@ -5,12 +5,15 @@ sie unverändert aus, damit beide Schnittstellen dieselben Daten zeigen.
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 from typing import Any, Sequence
 
 from . import names as namesmod
 
 MAX_LIMIT = 500
+# Wert für „Bauteile ohne Lagerfach“ in Adressen, CLI und API (ein Fach heißt nie nur „-“).
+NO_LOCATION = "-"
 
 _PART_SELECT = """
     SELECT p.id, p.part, p.category_id, c.label AS category_label, p.subcategory,
@@ -63,10 +66,73 @@ def _part_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
     }
 
 
+def location_matches(location: str, wanted: str) -> bool:
+    """Liegt ein Bauteil mit dem Fach `location` im gesuchten Fach `wanted`?
+
+    Ja, wenn das Fach genau so heißt oder darunter liegt: „A-03“ findet „A-03“ und
+    „A-03-2“, aber nicht „A-031“ (nach dem gesuchten Namen muss ein Trennzeichen kommen).
+    Groß/Klein und doppelte Leerzeichen sind egal. `NO_LOCATION` findet Bauteile ohne Fach.
+    """
+    have = " ".join(str(location or "").split()).casefold()
+    want = " ".join(str(wanted or "").split()).casefold()
+    if want == NO_LOCATION:
+        return not have
+    if not want or not have.startswith(want):
+        return False
+    return len(have) == len(want) or not have[len(want)].isalnum()
+
+
+def _natural_key(text: str) -> list:
+    """Sortiert „A-2“ vor „A-10“: Ziffernfolgen zählen als Zahl."""
+    return [
+        (0, int(piece), "") if piece.isdigit() else (1, 0, piece)
+        for piece in re.split(r"(\d+)", str(text).casefold()) if piece
+    ]
+
+
+def list_locations(conn: sqlite3.Connection, query: str = "", names: int = 4) -> dict[str, Any]:
+    """Alle Lagerfächer mit der Zahl ihrer Bauteile, sortiert wie beschriftet (A-2 vor A-10).
+
+    Gibt {"faecher": [{location, parts, names}], "ohne_fach": Zahl} zurück; `names` sind
+    die ersten Bezeichnungen im Fach. `query` lässt nur Fächer, in deren Namen der Text
+    vorkommt. Fächer, die sich nur in Groß/Klein unterscheiden, zählen als eines; gezeigt wird
+    die häufigste Schreibweise.
+    """
+    wanted = " ".join(str(query or "").split()).casefold()
+    groups: dict[str, dict[str, Any]] = {}
+    without = 0
+    for row in conn.execute("SELECT part, location FROM parts ORDER BY part COLLATE NOCASE"):
+        location = " ".join(str(row["location"] or "").split())
+        if not location:
+            without += 1
+            continue
+        if wanted and wanted not in location.casefold():
+            continue
+        group = groups.setdefault(
+            location.casefold(), {"location": location, "parts": 0, "names": [], "spellings": {}}
+        )
+        group["parts"] += 1
+        group["spellings"][location] = group["spellings"].get(location, 0) + 1
+        if len(group["names"]) < names:
+            group["names"].append(row["part"])
+    for group in groups.values():
+        spellings = group.pop("spellings")
+        group["location"] = min(spellings, key=lambda name: (-spellings[name], name))
+    found = sorted(groups.values(), key=lambda group: _natural_key(group["location"]))
+    return {"faecher": found, "ohne_fach": without}
+
+
 def search(
-    conn: sqlite3.Connection, query: str = "", category: str | None = None, limit: int = 50
+    conn: sqlite3.Connection,
+    query: str = "",
+    category: str | None = None,
+    limit: int = 50,
+    location: str | None = None,
 ) -> list[dict[str, Any]]:
     """Sucht Bauteile. Jeder Begriff muss vorkommen; Groß-/Kleinschreibung ist egal.
+
+    `location` beschränkt auf ein Lagerfach und alles darunter (siehe `location_matches`):
+    was an einem bestimmten Platz liegt.
 
     Durchsucht werden Bezeichnung, Name, Hersteller, Aliase, Tags, Kategorie,
     Unterkategorie, Lagerfach und die Dateinamen im Bauteil-Ordner. Ohne Begriff
@@ -82,6 +148,16 @@ def search(
     if category:
         where.append("p.category_id = :category")
         params["category"] = category
+    if location is not None and str(location).strip():
+        # Im Programm verglichen (Umlaute, Trennzeichen); ein Lager hat höchstens einige
+        # tausend Bauteile.
+        ids = [
+            row["id"] for row in conn.execute("SELECT id, location FROM parts")
+            if location_matches(row["location"], location)
+        ]
+        if not ids:
+            return []
+        where.append(f"p.id IN ({', '.join(str(int(i)) for i in ids)})")
     # Bezeichnungen dürfen Leerzeichen enthalten: Für die Reihenfolge zählt deshalb
     # zuerst die ganze Eingabe ("arduino mega"), dann ihr erstes Wort.
     whole = " ".join(terms)

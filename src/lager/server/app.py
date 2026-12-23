@@ -44,7 +44,7 @@ from ..config import (
 )
 from .schemas import (
     Category, Draft, DraftChoice, DraftDiscardResult, DraftList, DraftRetry, ExistingResult,
-    FileDeleteResult, Health,
+    FileDeleteResult, Health, LocationList,
     IndexStatus,
     NewCategory, NewDraft, NewPart, Part, PartChanges, PartDeleteResult, RebuildResult,
     SearchResult, TrashList, TrashRestoreResult, UploadResult,
@@ -457,11 +457,27 @@ def api_parts(
     request: Request,
     q: str = Query("", description="Suchbegriffe; alle müssen vorkommen. Leer = alle."),
     category: str = Query("", description="Nur in dieser Kategorie-ID"),
+    location: str = Query(
+        "", description="Nur in diesem Lagerfach und darunter (A-03 findet auch A-03-2); „-“ = ohne Fach"
+    ),
     limit: int = Query(50, ge=1, le=searchmod.MAX_LIMIT),
 ) -> dict:
     with open_index(request) as conn:
-        hits = searchmod.search(conn, q, category or None, limit)
-    return {"suche": q, "kategorie": category, "anzahl": len(hits), "treffer": hits}
+        hits = searchmod.search(conn, q, category or None, limit, location or None)
+    return {
+        "suche": q, "kategorie": category, "fach": location, "anzahl": len(hits), "treffer": hits,
+    }
+
+
+@api.get("/locations", response_model=LocationList, summary="Lagerfächer mit der Zahl ihrer Bauteile")
+def api_locations(
+    request: Request, q: str = Query("", description="Nur Fächer, in deren Namen dieser Text vorkommt")
+) -> dict:
+    """Sortiert wie beschriftet (A-2 vor A-10). Die Bauteile eines Fachs liefert
+    `GET /api/v1/parts?location=<Fach>`."""
+    with open_index(request) as conn:
+        found = searchmod.list_locations(conn, q)
+    return {"anzahl": len(found["faecher"]), **found}
 
 
 @api.get(
@@ -853,6 +869,8 @@ def _page_context(request: Request, conn: sqlite3.Connection) -> dict:
         "version": __version__,
         "q": "",
         "kategorie": "",
+        "fach": "",
+        "kein_fach": searchmod.NO_LOCATION,
         "meldung": "",
         "erfolg": "",
         "erfolg_link": None,
@@ -873,10 +891,15 @@ def _search_page(
     status: int = 200,
     hinweis: str = "",
     teil: str = "",
+    fach: str = "",
 ):
+    fach = " ".join(fach.split())
     with open_index(request) as conn:
         context = _page_context(request, conn)
-        hits = searchmod.search(conn, q, kategorie or None, 100)
+        # In einem Fach soll alles zu sehen sein, was dort liegt: deshalb die höhere Grenze.
+        hits = searchmod.search(
+            conn, q, kategorie or None, searchmod.MAX_LIMIT if fach else 100, fach or None
+        )
         found = searchmod.get_part(conn, teil) if teil else None
     erfolg, warnungen = _rebuild_notice(request, hinweis)
     # Gemeldet wird nur, was am Lager auch stimmt (das Bauteil ist weg bzw. da).
@@ -892,7 +915,7 @@ def _search_page(
         context["erfolg_link"] = {"href": f"/p/{quote(found['part'])}", "text": "Zum Bauteil"}
     context.update(
         {
-            "q": q, "kategorie": kategorie, "treffer": hits, "meldung": meldung,
+            "q": q, "kategorie": kategorie, "fach": fach, "treffer": hits, "meldung": meldung,
             "erfolg": erfolg, "warnungen": warnungen,
         }
     )
@@ -1001,20 +1024,36 @@ def _new_page(
 
 @pages.get("/", response_class=HTMLResponse)
 def page_search(
-    request: Request, q: str = "", kategorie: str = "", hinweis: str = "", teil: str = ""
+    request: Request, q: str = "", kategorie: str = "", hinweis: str = "", teil: str = "",
+    fach: str = "",
 ):
-    return _search_page(request, q, kategorie, hinweis=hinweis, teil=teil)
+    """Startseite mit Suche. `fach` zeigt, was in einem Lagerfach (und darunter) liegt."""
+    return _search_page(request, q, kategorie, hinweis=hinweis, teil=teil, fach=fach)
+
+
+@pages.get("/faecher", response_class=HTMLResponse)
+def page_locations(request: Request):
+    """Alle Lagerfächer mit ihren Bauteilen: was liegt wo (Wunsch von Lukas, 2026-12-23)."""
+    with open_index(request) as conn:
+        context = _page_context(request, conn)
+        context.update(searchmod.list_locations(conn))
+    return templates.TemplateResponse(request, "locations.html", context)
 
 
 @pages.get("/suche", response_class=HTMLResponse)
-def page_search_fragment(request: Request, q: str = "", kategorie: str = ""):
+def page_search_fragment(request: Request, q: str = "", kategorie: str = "", fach: str = ""):
     """Nur die Trefferliste, für die Suche beim Tippen (static/app.js)."""
+    fach = " ".join(fach.split())
     with open_index(request) as conn:
         context = {
             "q": q,
             "kategorie": kategorie,
+            "fach": fach,
+            "kein_fach": searchmod.NO_LOCATION,
             "kategorien": searchmod.list_categories(conn),
-            "treffer": searchmod.search(conn, q, kategorie or None, 100),
+            "treffer": searchmod.search(
+                conn, q, kategorie or None, searchmod.MAX_LIMIT if fach else 100, fach or None
+            ),
         }
     return templates.TemplateResponse(request, "_results.html", context)
 
@@ -1319,9 +1358,8 @@ def page_new(request: Request, kategorie: str = "", hinweis: str = "", entwurf: 
             elif draft.photo is not None and not draft.input:
                 count = len(draft.photo["files"])
                 erfolg = (
-                    f"{'Das Foto wird' if count == 1 else f'Die {count} Fotos werden'} im Hintergrund "
-                    "ausgewertet. Du kannst gleich das nächste Bauteil aufnehmen; fertige "
-                    "Vorschläge stehen unten zum Prüfen."
+                    f"{'Das Foto wird' if count == 1 else f'Die {count} Fotos werden'} ausgewertet. "
+                    "Der Vorschlag steht gleich unten zum Prüfen."
                 )
             else:
                 erfolg = (
