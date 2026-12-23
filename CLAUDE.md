@@ -77,6 +77,8 @@ lesende Befehle, die Tests oder `tools/demo_server.py` nehmen (HANDOVER.md §7a)
 - **Mit echten Diensten prüfen:** `tools/demo_server.py --ki` (Wegwerf-Lager mit KI, Websuche
   und Mouser aus der eigenen `config.yaml`) oder `--mouser` (nur Mouser, schnell). LM Studio
   danach wieder entladen und stoppen (HANDOVER.md §7, „LM Studio bei Lukas“).
+- **Fotos in Tests** sind wenige Bytes mit dem richtigen Dateianfang (`JPEG`, `PNG` in
+  `test_photo.py`); die KI, die sie „liest“, ist die Attrappe `fake_llm` (Aufgabe `foto`).
 - **Mouser-Schlüssel:** steht nur in der lokalen `config.yaml` (`mouser.api_key`). Nie
   ausgeben, nie in Code, Doku, Tests oder Commit-Nachrichten. Fehlermeldungen von
   `mouser.py` nennen die Adresse der Anfrage nicht, weil der Schlüssel darin steht.

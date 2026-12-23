@@ -152,7 +152,7 @@ button:disabled { opacity: .6; cursor: default; }
 }
 .source[hidden] { display: none; }
 /* Von der KI vorausgefüllt, ohne Beleg: in Warnfarbe, damit Lukas es prüft. */
-.source-badge.source-ai { color: var(--warn-text); background: var(--warn-bg); border-color: var(--warn-line); }
+.source-badge.source-ai, .source-badge.source-photo { color: var(--warn-text); background: var(--warn-bg); border-color: var(--warn-line); }
 .source-badge {
   padding: 1px 8px; border-radius: 999px;
   color: var(--ok-text); background: var(--ok-bg); border: 1px solid var(--ok-line);
@@ -180,6 +180,25 @@ button.chip:active { background: var(--bg); }
   .ai-list { grid-template-columns: 1fr; gap: 2px; }
   .ai-list dd { margin-bottom: 6px; }
 }
+/* Fotos als Eingabe: Knöpfe nebeneinander, Vorschaubilder, Ablage vor dem Absenden. */
+.suggest-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
+.stack .suggest-actions button { margin-top: 0; }
+.js #fotos { display: none; }
+.photo-form { margin: 0; }
+.photo-tray {
+  display: grid; gap: 8px; margin-top: 12px; padding: 12px;
+  background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.photo-tray[hidden] { display: none; }
+.photo-tray .suggest-actions { margin-top: 0; }
+.photo-text { margin: 0; }
+.photos { display: flex; flex-wrap: wrap; gap: 8px; }
+.photos img {
+  display: block; width: 96px; height: 96px; object-fit: cover;
+  border: 1px solid var(--line); border-radius: var(--radius);
+}
+.retry { margin: 10px 0 4px; }
+.retry summary { cursor: pointer; padding: 8px 0; color: var(--accent); }
 /* Auswahlliste von Mouser: links das Teil, rechts „Übernehmen“. */
 .candidates { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .candidate {
@@ -215,6 +234,7 @@ button.chip:active { background: var(--bg); }
    oder nur ohne JavaScript zeigen. */
 .jsonly { display: none; }
 .js .jsonly { display: revert; }
+.js .with-icon.jsonly { display: inline-flex; }
 .js .nojs { display: none; }
 .add {
   position: relative;
@@ -249,6 +269,16 @@ button.chip:active { background: var(--bg); }
   border: 1px solid var(--line); border-radius: var(--radius);
 }
 .stack input[type="file"] { width: 100%; padding: 10px 0; font: inherit; color: var(--text); }
+/* Notizen: so hoch wie ihr Inhalt (wo der Browser das kann), sonst nach der Zeilenzahl. */
+.stack textarea { min-height: 9em; line-height: 1.45; resize: vertical; field-sizing: content; }
+.notes { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Hinweis „gibt es schon im Lager“ unter der Bezeichnung und in der Liste der Vorschläge. */
+#vorhanden:not(:has(*)) { display: none; }
+.existing { margin: 4px 0; }
+.existing ul { margin-bottom: 6px; }
+.draft-existing {
+  flex: 1 1 100%; order: 3; font-size: .9rem; color: var(--warn-text); overflow-wrap: anywhere;
+}
 .stack button { margin-top: 14px; justify-self: start; }
 .stack .check { display: flex; gap: 10px; align-items: flex-start; color: var(--text); }
 .stack .check input { margin-top: 4px; }

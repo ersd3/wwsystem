@@ -33,6 +33,7 @@ from .. import llm as llmmod
 from .. import lmstudio
 from .. import mouser as mousermod
 from .. import parts as partmod
+from .. import photo as photomod
 from .. import research as researchmod
 from .. import root as rootmod
 from .. import search as searchmod
@@ -42,7 +43,8 @@ from ..config import (
     CONFIG_PATH, load_config, set_lager_root, set_public_url,
 )
 from .schemas import (
-    Category, Draft, DraftChoice, DraftDiscardResult, DraftList, FileDeleteResult, Health,
+    Category, Draft, DraftChoice, DraftDiscardResult, DraftList, DraftRetry, ExistingResult,
+    FileDeleteResult, Health,
     IndexStatus,
     NewCategory, NewDraft, NewPart, Part, PartChanges, PartDeleteResult, RebuildResult,
     SearchResult, TrashList, TrashRestoreResult, UploadResult,
@@ -133,6 +135,7 @@ templates.env.filters["mm_de"] = labelmod.format_mm
 templates.env.filters["ortszeit"] = trashmod.local_time
 templates.env.globals["kind_label"] = lambda kind: KIND_LABELS.get(kind, kind)
 templates.env.globals["describe_source"] = draftmod.describe_source
+templates.env.globals["notes_rows"] = lambda text: _notes_rows(text)
 templates.env.globals["status_label"] = lambda status: draftmod.STATUS_LABELS.get(status, status)
 templates.env.globals["field_label"] = lambda field: researchmod.FIELD_LABELS.get(field, field)
 templates.env.globals["ai_kind_label"] = lambda kind: assistmod.KIND_LABELS.get(kind, "")
@@ -283,6 +286,16 @@ def _create_part(
     return partmod.create_part(root, category, part, data, subcategory)
 
 
+def _notes_rows(text) -> int:
+    """Höhe des Notizen-Felds in Zeilen: so viele, wie der Inhalt braucht (6 bis 30).
+
+    Lange Zeilen brechen am Handy um; gerechnet wird mit rund 40 Zeichen je Zeile.
+    """
+    lines = str(text or "").splitlines() or [""]
+    needed = sum(max(1, -(-len(line) // 40)) for line in lines) + 1
+    return max(6, min(30, needed))
+
+
 def part_form(
     bezeichnung: str = Form(""),
     kategorie: str = Form(""),
@@ -296,13 +309,17 @@ def part_form(
     tags: str = Form(""),
     aliase: str = Form(""),
     notizen: str = Form(""),
+    trotzdem: str = Form(""),
 ) -> dict:
-    """Die Felder des Formulars „Neues Bauteil“ (auch auf der Seite „Vorschlag prüfen“)."""
+    """Die Felder des Formulars „Neues Bauteil“ (auch auf der Seite „Vorschlag prüfen“).
+
+    `trotzdem` ist das Häkchen „Es ist ein anderes Bauteil: trotzdem anlegen“.
+    """
     return {
         "bezeichnung": bezeichnung, "kategorie": kategorie, "neue_kategorie": neue_kategorie,
         "unterkategorie": unterkategorie, "neue_unterkategorie": neue_unterkategorie,
         "name": name, "hersteller": hersteller, "lagerfach": lagerfach, "menge": menge,
-        "tags": tags, "aliase": aliase, "notizen": notizen,
+        "tags": tags, "aliase": aliase, "notizen": notizen, "trotzdem": trotzdem,
     }
 
 
@@ -314,6 +331,19 @@ def _create_from_form(request: Request, form: dict) -> Path:
         raise ValueError("Die Menge muss eine ganze Zahl sein.") from None
     if not form["bezeichnung"].strip():
         raise ValueError("Bitte eine Bezeichnung eintragen.")
+    # Doppelte vermeiden (Wunsch von Lukas, 2026-12-23): Gibt es das Bauteil unter dieser
+    # Bezeichnung oder einem Alias schon, wird es nur mit dem Häkchen „trotzdem“ angelegt.
+    if not form.get("trotzdem"):
+        with open_index(request) as conn:
+            known = searchmod.duplicates(
+                searchmod.existing_for(conn, form["bezeichnung"], _split_list(form["aliase"]))
+            )
+        if known:
+            listed = ", ".join(f"„{item['part']}“" for item in known)
+            raise ValueError(
+                f"Das Bauteil gibt es schon im Lager: {listed}. Nichts wurde angelegt. Ist es "
+                "ein anderes Bauteil, setze unter der Bezeichnung das Häkchen „trotzdem anlegen“."
+            )
     # Bei einer neu eingetippten Kategorie kann die Auswahl darunter nicht passen.
     new_cat = bool(form["neue_kategorie"].strip())
     effective = catmod.normalize_id(form["neue_kategorie"]) if new_cat else form["kategorie"]
@@ -333,6 +363,16 @@ def _create_from_form(request: Request, form: dict) -> Path:
         form["neue_kategorie"],
         subcategory,
     )
+
+
+def _read_photos(uploads: Optional[Sequence[Union[UploadFile, str]]]) -> List[Tuple[str, bytes]]:
+    """Hochgeladene Fotos als (Dateiname, Inhalt); gelesen wird höchstens ein Byte über der Grenze."""
+    photos = []
+    for upload in uploads or []:
+        if isinstance(upload, str) or not upload.filename:
+            continue  # leeres Dateifeld im Formular
+        photos.append((upload.filename, upload.file.read(photomod.MAX_BYTES + 1)))
+    return photos
 
 
 def _save_uploads(
@@ -422,6 +462,25 @@ def api_parts(
     with open_index(request) as conn:
         hits = searchmod.search(conn, q, category or None, limit)
     return {"suche": q, "kategorie": category, "anzahl": len(hits), "treffer": hits}
+
+
+@api.get(
+    "/existing",
+    response_model=ExistingResult,
+    summary="Gibt es ein Bauteil schon? Prüft Bezeichnung, Aliase und eine Eingabe",
+)
+def api_existing(
+    request: Request,
+    part: str = Query("", description="Bezeichnung des neuen Bauteils"),
+    alias: List[str] = Query([], description="Aliase des neuen Bauteils"),
+    input: str = Query("", description="Eingabe eines Vorschlags, z. B. „irlz44n mosfet“"),
+) -> dict:
+    """Treffer mit `match`: part (gleiche Bezeichnung), alias (trägt diesen Alias) oder
+    similar (Bezeichnung beginnt gleich; nur ein Hinweis). Vor dem Anlegen fragen, damit
+    Bauteile nicht doppelt entstehen."""
+    with open_index(request) as conn:
+        found = searchmod.existing_for(conn, part, alias, input)
+    return {"anzahl": len(found), "treffer": found}
 
 
 @api.post(
@@ -610,6 +669,47 @@ def api_create_draft(request: Request, body: NewDraft) -> dict:
     root = request.app.state.root
     try:
         draft = draftmod.create(root, body.input)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    request.app.state.worker.wake()
+    return draft.as_dict(root)
+
+
+@api.post(
+    "/drafts/photo",
+    response_model=Draft,
+    status_code=201,
+    dependencies=[Depends(require_write)],
+    summary="Vorschlag aus Fotos anlegen (Bauteil, Verpackung oder Etikett der Tüte)",
+)
+def api_create_draft_from_photos(request: Request, photos: List[UploadFile] = File(...)) -> dict:
+    """Bis zu vier Fotos (JPEG, PNG, WebP) im Formularfeld `photos`. Antwortet sofort mit
+    `status: queued`; beim Vorbereiten liest die KI aus den Fotos den Suchbegriff
+    (`photo.term`, dann auch `input`), danach läuft alles wie bei einer getippten Eingabe."""
+    root = request.app.state.root
+    try:
+        draft = draftmod.create_from_photos(root, _read_photos(photos))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    request.app.state.worker.wake()
+    return draft.as_dict(root)
+
+
+@api.post(
+    "/drafts/{draft_id}/retry",
+    response_model=Draft,
+    status_code=201,
+    dependencies=[Depends(require_write)],
+    summary="Vorschlag mit einem anderen Suchbegriff neu vorbereiten",
+)
+def api_retry_draft(request: Request, draft_id: str, body: DraftRetry) -> dict:
+    """Legt einen neuen Vorschlag mit dieser Eingabe an (Fotos kommen mit) und schiebt den
+    alten in den Papierkorb. Die Antwort ist der neue Vorschlag (`status: queued`)."""
+    root = request.app.state.root
+    try:
+        draft = draftmod.retry_with(root, draft_id, body.input)
+    except draftmod.DraftNotFound as e:
+        raise HTTPException(404, str(e))
     except ValueError as e:
         raise HTTPException(400, str(e))
     request.app.state.worker.wake()
@@ -852,6 +952,19 @@ def _part_page(
     return templates.TemplateResponse(request, "part.html", context, status_code=status)
 
 
+def _drafts_context(request: Request, conn: sqlite3.Connection) -> dict:
+    """Die Liste der Vorschläge und je Vorschlag die Bauteile, die es dazu schon gibt."""
+    drafts = draftmod.entries(request.app.state.root)
+    known = {}
+    for draft in drafts:
+        found = searchmod.duplicates(
+            searchmod.existing_for(conn, draft.value("part"), draft.value("aliases"), draft.input)
+        )
+        if found:
+            known[draft.id] = found
+    return {"entwuerfe": drafts, "entwurf_vorhanden": known}
+
+
 def _new_page(
     request: Request,
     form: dict,
@@ -864,6 +977,12 @@ def _new_page(
 ):
     with open_index(request) as conn:
         context = _page_context(request, conn)
+        context.update(_drafts_context(request, conn))
+        designation = str(form.get("bezeichnung") or "")
+        vorhanden = (
+            searchmod.existing_for(conn, designation, _split_list(str(form.get("aliase") or "")))
+            if designation.strip() else []
+        )
     context.update(
         {
             "form": form,
@@ -873,7 +992,8 @@ def _new_page(
             "unterkategorien": _subcategory_options(request, context["kategorien"]),
             "eingabe": eingabe,
             "fokus": fokus or bool(meldung and eingabe),
-            "entwuerfe": draftmod.entries(request.app.state.root),
+            "vorhanden": vorhanden,
+            "foto_max": photomod.MAX_PHOTOS,
         }
     )
     return templates.TemplateResponse(request, "new.html", context, status_code=status)
@@ -1174,19 +1294,38 @@ def page_delete_file(request: Request, part: str, datei: str = Form("")):
 def page_new(request: Request, kategorie: str = "", hinweis: str = "", entwurf: str = ""):
     """Neues Bauteil. Die Meldungen nach Vorschlägen prüfen, was wirklich der Fall ist."""
     root = request.app.state.root
-    erfolg, link, fokus = "", None, False
+    erfolg, link, fokus, meldung = "", None, False, ""
     if hinweis == "vorschlag" and trashmod.is_stamp(entwurf):
         try:
             draft = draftmod.load(root, entwurf)
         except ValueError:
             draft = None
         if draft is not None:
-            fokus = True  # gleich das nächste Bauteil eintippen
+            fokus = draft.photo is None  # gleich das nächste Bauteil eintippen
+            with open_index(request) as conn:
+                known = searchmod.duplicates(
+                    searchmod.existing_for(
+                        conn, draft.value("part"), draft.value("aliases"), draft.input
+                    )
+                )
+            if known:
+                listed = ", ".join(f"„{item['part']}“" for item in known)
+                meldung = (
+                    f"Achtung: Zu „{draft.title}“ gibt es schon ein Bauteil im Lager: {listed}. "
+                    "Ist es dasselbe, verwirf den Vorschlag (er steht unten in der Liste)."
+                )
             if draft.status == "ready":
-                erfolg = f"Der Vorschlag für „{draft.input}“ ist fertig und steht unten zum Prüfen."
+                erfolg = f"Der Vorschlag für „{draft.title}“ ist fertig und steht unten zum Prüfen."
+            elif draft.photo is not None and not draft.input:
+                count = len(draft.photo["files"])
+                erfolg = (
+                    f"{'Das Foto wird' if count == 1 else f'Die {count} Fotos werden'} im Hintergrund "
+                    "ausgewertet. Du kannst gleich das nächste Bauteil aufnehmen; fertige "
+                    "Vorschläge stehen unten zum Prüfen."
+                )
             else:
                 erfolg = (
-                    f"„{draft.input}“ wird im Hintergrund vorbereitet. Du kannst gleich das "
+                    f"„{draft.title}“ wird im Hintergrund vorbereitet. Du kannst gleich das "
                     "nächste Bauteil eingeben; fertige Vorschläge stehen unten zum Prüfen."
                 )
     elif hinweis == "verworfen" and trashmod.is_stamp(entwurf):
@@ -1194,16 +1333,29 @@ def page_new(request: Request, kategorie: str = "", hinweis: str = "", entwurf: 
             erfolg = "Der Vorschlag ist verworfen und liegt im Papierkorb des Lagers."
             link = TRASH_LINK
     return _new_page(
-        request, {"kategorie": kategorie, "menge": "0"}, erfolg=erfolg, erfolg_link=link,
-        fokus=fokus,
+        request, {"kategorie": kategorie, "menge": "0"}, meldung, erfolg=erfolg,
+        erfolg_link=link, fokus=fokus,
     )
 
 
 @pages.get("/neu/vorschlaege", response_class=HTMLResponse)
 def page_draft_list(request: Request):
     """Nur die Liste der Vorschläge; static/app.js lädt sie nach, solange einer in Arbeit ist."""
+    with open_index(request) as conn:
+        context = _drafts_context(request, conn)
+    return templates.TemplateResponse(request, "_drafts.html", context)
+
+
+@pages.get("/neu/vorhanden", response_class=HTMLResponse)
+def page_existing(request: Request, bezeichnung: str = "", aliase: str = "", eingabe: str = ""):
+    """Nur der Hinweis „gibt es schon im Lager“; static/app.js lädt ihn beim Tippen nach."""
+    with open_index(request) as conn:
+        found = (
+            searchmod.existing_for(conn, bezeichnung, _split_list(aliase), eingabe)
+            if bezeichnung.strip() or eingabe.strip() else []
+        )
     return templates.TemplateResponse(
-        request, "_drafts.html", {"entwuerfe": draftmod.entries(request.app.state.root)}
+        request, "_existing.html", {"vorhanden": found, "entwurf": bool(eingabe.strip())}
     )
 
 
@@ -1310,19 +1462,20 @@ def _draft_page(
             draft, meldung, status = None, meldung or str(e), 404
         except ValueError as e:
             draft, meldung, status = None, meldung or str(e), 500
-        herkunft, vergeben = {}, None
+        herkunft, vorhanden = {}, []
         if draft is not None:
             proposed = _draft_form(request, draft, context["kategorien"])
             form = form or proposed
             herkunft = _draft_sources(draft, form, proposed)
-            if form["bezeichnung"].strip():
-                vergeben = searchmod.get_part(conn, partmod.normalize_part_id(form["bezeichnung"]))
+            vorhanden = searchmod.existing_for(
+                conn, form["bezeichnung"], _split_list(form["aliase"]), draft.input
+            )
     context.update(
         {
             "entwurf": draft,
             "form": form or {},
             "herkunft": herkunft,
-            "vergeben": vergeben,
+            "vorhanden": vorhanden,
             "meldung": meldung,
             "erfolg": erfolg if draft is not None else "",
             "unterkategorien": _subcategory_options(request, context["kategorien"]),
@@ -1346,6 +1499,35 @@ def page_draft_create(request: Request, eingabe: str = Form("")):
     return RedirectResponse(
         "/neu?" + urlencode({"hinweis": "vorschlag", "entwurf": draft.id}), status_code=303
     )
+
+
+@pages.post("/neu/foto", dependencies=[Depends(require_write)])
+def page_draft_photo(request: Request, fotos: FormFiles = File(default=[])):
+    """Fotos als Eingabe: legt einen Vorschlag an und kehrt gleich zurück (wie /neu/vorschlag).
+
+    Die KI liest beim Vorbereiten aus den Fotos den Suchbegriff (photo.py).
+    """
+    try:
+        draft = draftmod.create_from_photos(request.app.state.root, _read_photos(fotos))
+    except ValueError as e:
+        return _new_page(request, {"kategorie": "", "menge": "0"}, str(e), 400)
+    request.app.state.worker.wake()
+    return RedirectResponse(
+        "/neu?" + urlencode({"hinweis": "vorschlag", "entwurf": draft.id}), status_code=303
+    )
+
+
+@pages.post("/vorschlag/{draft_id}/eingabe", dependencies=[Depends(require_write)])
+def page_draft_retry(request: Request, draft_id: str, eingabe: str = Form("")):
+    """Mit einem anderen Suchbegriff neu suchen: neuer Vorschlag, der alte in den Papierkorb."""
+    try:
+        draft = draftmod.retry_with(request.app.state.root, draft_id, eingabe)
+    except draftmod.DraftNotFound:
+        return _draft_page(request, draft_id)
+    except ValueError as e:
+        return _draft_page(request, draft_id, meldung=str(e), status=400)
+    request.app.state.worker.wake()
+    return RedirectResponse(f"/vorschlag/{draft.id}", status_code=303)
 
 
 @pages.get("/vorschlag/{draft_id}", response_class=HTMLResponse)

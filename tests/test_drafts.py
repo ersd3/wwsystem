@@ -593,8 +593,13 @@ def test_vorschlag_speichern_mit_fehler(client, lager_voll):
 def test_vorschlag_mit_vergebener_bezeichnung(client, lager_voll):
     draft = ready_draft(lager_voll, "irf540n")
     page = client.get(f"/vorschlag/{draft.id}").text
-    assert "gibt es schon" in page and 'href="/p/IRF540N"' in page
+    assert "Gibt es schon im Lager" in page and 'href="/p/IRF540N"' in page
     response = client.post(f"/vorschlag/{draft.id}", data=form_for(bezeichnung="irf540n"))
+    assert response.status_code == 400 and "Das Bauteil gibt es schon im Lager" in response.text
+    # Dieselbe Bezeichnung geht auch mit dem Häkchen nicht: Sie ist der Ordnername.
+    response = client.post(
+        f"/vorschlag/{draft.id}", data=form_for(bezeichnung="irf540n", trotzdem="1")
+    )
     assert response.status_code == 400 and "existiert bereits" in response.text
 
 

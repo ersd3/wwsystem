@@ -11,7 +11,9 @@
     <h1>Vorschlag prüfen</h1>
     {% if entwurf %}
     <p class="lead-small">
-      Eingabe: „{{ entwurf.input }}“ · erstellt am {{ entwurf.created | ortszeit }}
+      {% if entwurf.input %}Eingabe: „{{ entwurf.input }}“{% if entwurf.photo and entwurf.photo.term %} (aus dem Foto gelesen){% endif %}
+      {% else %}Aus {{ "einem Foto" if entwurf.photo and entwurf.photo.files | length == 1 else "Fotos" }}{% endif %}
+      · erstellt am {{ entwurf.created | ortszeit }}
     </p>
 
     {% if not entwurf.reviewable %}
@@ -30,6 +32,17 @@
       </ol>
       {% endif %}
     </div>
+    {% set ph = entwurf.photo %}
+    {% if ph and ph.files %}
+    <section class="ai" aria-labelledby="foto-titel">
+      <h2 id="foto-titel">{{ "Foto" if ph.files | length == 1 else "Fotos" }}</h2>
+      <div class="photos">
+        {% for f in ph.files %}
+        <a href="/vorschlag/{{ entwurf.id }}/datei/{{ f | urlencode }}" target="_blank" rel="noopener"><img src="/vorschlag/{{ entwurf.id }}/datei/{{ f | urlencode }}" alt="Foto {{ loop.index }} des Bauteils" loading="lazy"></a>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
     {% if not schreibschutz %}
     <form action="/vorschlag/{{ entwurf.id }}/abbrechen" method="post" class="discard">
       <button type="submit" class="quiet">Vorbereiten abbrechen</button>
@@ -71,6 +84,45 @@
         markierte Werte hat die KI ohne Beleg vorausgefüllt; sie kann sich irren.
       </p>
     </div>
+
+    {% set ph = entwurf.photo %}
+    {% if ph and ph.files %}
+    <section class="ai" aria-labelledby="foto-titel">
+      <h2 id="foto-titel">{{ "Foto" if ph.files | length == 1 else "Fotos" }}</h2>
+      <div class="photos">
+        {% for f in ph.files %}
+        <a href="/vorschlag/{{ entwurf.id }}/datei/{{ f | urlencode }}" target="_blank" rel="noopener"><img src="/vorschlag/{{ entwurf.id }}/datei/{{ f | urlencode }}" alt="Foto {{ loop.index }} des Bauteils" loading="lazy"></a>
+        {% endfor %}
+      </div>
+      {% if ph.note %}<p class="hint">{{ ph.note }}</p>{% endif %}
+      {% if ph.read or ph.term or ph.seen %}
+      <p class="hint">Von der KI gelesen, ohne Beleg. Vergleiche es mit dem Foto.</p>
+      <dl class="ai-list">
+        {% if ph.seen %}<dt>Zu sehen</dt><dd>{{ ph.seen }}</dd>{% endif %}
+        {% if ph.read %}<dt>Gelesen</dt><dd>{% for line in ph.read %}{{ line }}{% if not loop.last %}<br>{% endif %}{% endfor %}</dd>{% endif %}
+        {% if ph.term %}<dt>Suchbegriff</dt><dd>{{ ph.term }}</dd>{% endif %}
+        {% if ph.confidence %}<dt>Sicherheit der KI</dt><dd>{{ ai_confidence_label(ph.confidence) }}</dd>{% endif %}
+      </dl>
+      <p class="meta">{{ ph.model }}{% if ph.seconds %} · {{ ph.seconds | string | replace(".", ",") }} s{% endif %}</p>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {% if not schreibschutz %}
+    <details class="retry"{% if not entwurf.input %} open{% endif %}>
+      <summary>{{ "Suchbegriff selbst eingeben" if not entwurf.input else "Falscher Suchbegriff? Mit einem anderen neu suchen" }}</summary>
+      <form action="/vorschlag/{{ entwurf.id }}/eingabe" method="post" class="stack">
+        <label for="neue_eingabe">Name, Bestellnummer oder Suchbegriff</label>
+        <input id="neue_eingabe" type="text" name="eingabe" value="{{ entwurf.input }}" required maxlength="200"
+               autocomplete="off" autocapitalize="off" spellcheck="false">
+        <p class="hint">
+          Es entsteht ein neuer Vorschlag mit diesem Suchbegriff{% if ph and ph.files %}; die Fotos kommen mit{% endif %}.
+          Der jetzige wandert in den Papierkorb.
+        </p>
+        <button type="submit" class="quiet">Neu suchen</button>
+      </form>
+    </details>
+    {% endif %}
 
     {% set ms = entwurf.mouser %}
     {% if ms and (ms.candidates or ms.note) %}
@@ -203,14 +255,6 @@
       {% endif %}
       {% endif %}
     </section>
-    {% endif %}
-
-    {% if vergeben %}
-    <p class="notice" role="status">
-      Ein Bauteil mit der Bezeichnung
-      <a href="/p/{{ vergeben.part | urlencode }}">{{ vergeben.part }}</a> gibt es schon.
-      Bitte eine andere Bezeichnung wählen oder den Vorschlag verwerfen.
-    </p>
     {% endif %}
 
     {% if entwurf.files %}

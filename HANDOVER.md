@@ -1,23 +1,24 @@
 # HANDOVER — Bauteile-Lagersystem „Lager“
 
-**Stand:** 2026-12-23, Version 0.10.0
+**Stand:** 2026-12-23, Version 0.11.0
 **Zuletzt bearbeitet von:** Claude Fable 5.2 (Claude Code), vorher Claude Opus 5.5
 **Vorgeschichte:** begonnen von einem lokalen LM-Studio-Agenten am 2026-11-11; die ganze Historie steht in Git.
 
 Dieses Dokument beschreibt den aktuellen Zustand. Regeln und Befehle in Kurzform stehen in
-[CLAUDE.md](CLAUDE.md), Konzept und Entscheidungen (D1–D35) in [KONZEPT.md](KONZEPT.md).
+[CLAUDE.md](CLAUDE.md), Konzept und Entscheidungen (D1–D37) in [KONZEPT.md](KONZEPT.md).
 
 ---
 
 ## 0. Einstieg für den nächsten Agenten
 
-**Stand in Git:** Alles bis Version 0.10.0 (Mouser-Stufe) ist committet und auf `main` gepusht.
-**In Arbeit ist „Automatisch ergänzen“** (KONZEPT.md §6d, D25–D35). Fertig sind: das
+**Stand in Git:** Alles bis Version 0.11.0 (Foto als Eingabe) ist committet und auf `main` gepusht.
+**In Arbeit ist „Automatisch ergänzen“** (KONZEPT.md §6d, D25–D37). Fertig sind: das
 Grundgerüst „Vorschlag“ (Vorbereiten im Hintergrund), die Hinweise der KI mit Modellauswahl
 für alle (der Server lädt das Modell selbst, passend zum freien Grafikspeicher), Mouser als
 Händler-Schnittstelle (genauer Treffer wird übernommen, sonst Auswahlliste), die Recherche
-im Netz über SearXNG (läuft mit Docker auf Lukas' PC) und das Vorausfüllen durch die KI.
-DigiKey kommt später. **Als Nächstes will Lukas das Foto als Eingabe** (§9).
+im Netz über SearXNG (läuft mit Docker auf Lukas' PC), das Vorausfüllen durch die KI und
+das Foto als Eingabe (Knopf „Foto“ auf „Neues Bauteil“, die KI liest den Suchbegriff).
+DigiKey kommt später. Was als Nächstes kommt, entscheidet Lukas (§9).
 
 **In dieser Reihenfolge lesen:** `CLAUDE.md` (Regeln, Befehle, Stolpersteine), dieses Dokument,
 dann von `KONZEPT.md` nur die Abschnitte, die zur Aufgabe gehören (§3 Ordner, §5 Kategorien,
@@ -30,7 +31,7 @@ git status --short
 .venv\Scripts\python.exe -m pytest tests -q
 ```
 
-- `pytest` muss 527 bestandene Tests melden. Wenn nicht, zuerst das klären.
+- `pytest` muss 583 bestandene Tests melden. Wenn nicht, zuerst das klären.
 - `git status` zeigt zwei Einträge, die **absichtlich nicht eingecheckt** sind und so bleiben,
   bis Lukas entscheidet (§10): `lager/categories.yaml` (geändert) und `lager/microcontroller/`
   (neu). Nicht committen, nicht zurücksetzen, nicht löschen. Die `config.yaml` taucht nicht
@@ -83,7 +84,8 @@ Lukas verwaltet privat eine große Sammlung elektronischer Bauteile. Das System 
 | 3a | QR-Etiketten: Seite `/etiketten` (Druck auf A4), QR-Code auf der Bauteilseite, Adresse als Name, `lager qr url`, `lager qr make` | fertig; von Lukas geprüft: Das Handy liest den Code |
 | – | Verwalten (0.6.0): freie Bezeichnungen, Unterkategorien, umbenennen, verschieben, löschen in den Papierkorb, Hochladen mit Fortschritt, Ordner-Auswahlfenster | fertig; von Lukas am PC ausprobiert: Umbenennen und Löschen gehen, den Papierkorb hat er nicht gefunden |
 | – | Rückmeldung zu 0.6.0 (0.7.0): drei eigene Knöpfe mit neuem Design, eigene Seiten für Umbenennen und Löschen, Papierkorb-Seite mit Wiederherstellen, `config.yaml` lokal | fertig; von Lukas noch nicht ausprobiert |
-| A | Automatisch ergänzen (KONZEPT.md §6d): Vorschlag aus Mouser, KiCad-Bibliothek und lokaler KI-Recherche, Prüfseite | in Arbeit: Grundgerüst „Vorschlag“ (0.8.0, von Lukas ausprobiert, Wünsche umgesetzt), Hinweise der KI mit Modellauswahl (0.9.0, mit echtem Modell geprüft), Recherche über SearXNG und Vorausfüllen durch die KI (0.9.0–0.9.2, mit echten Diensten geprüft) und Mouser (0.10.0, mit echtem Schlüssel geprüft) fertig; als Nächstes das Foto als Eingabe (§9) |
+| A | Automatisch ergänzen (KONZEPT.md §6d): Vorschlag aus Mouser, KiCad-Bibliothek und lokaler KI-Recherche, Prüfseite | in Arbeit: Grundgerüst „Vorschlag“ (0.8.0, von Lukas ausprobiert, Wünsche umgesetzt), Hinweise der KI mit Modellauswahl (0.9.0, mit echtem Modell geprüft), Recherche über SearXNG und Vorausfüllen durch die KI (0.9.0–0.9.2, mit echten Diensten geprüft) Mouser (0.10.0, mit echtem Schlüssel geprüft) und Foto als Eingabe (0.11.0, mit echtem Modell und nachgebautem Etikett geprüft) fertig; offen: Probe am echten Handy, KiCad/3D, MCP (§9) |
+| – | Wünsche vom 2026-12-23 (0.11.0): Hinweis „gibt es schon im Lager“, größeres Notizen-Feld | fertig; von Lukas noch nicht ausprobiert |
 | 3b | HTTPS mit Kamera-Scanner in der Seite und Startbildschirm | offen |
 | 4 | MCP-Server für die Datenpflege durch lokale Agenten | offen |
 | 5 | Mengen ein- und ausbuchen mit Verlauf | offen |
@@ -197,6 +199,28 @@ lassen, (B) KiCad-Dateien als Bibliothek bereitstellen.
   - `websearch.pdf_to_text`: Text aus bloßen Zeichennamen („/G72/G69 …“) zählt als leer;
     `pypdf`-Warnungen sind abgeschaltet.
   - `tools/demo_server.py --mouser` (nur Mouser, ohne KI); `--ki` nimmt Mouser mit.
+- **0.11.0 (2026-12-23, Auftrag und Wünsche von Lukas, D36, D37).** Geändert: `photo.py`
+  (neu), `llm.py`, `drafts.py`, `assist.py`, `mouser.py`, `names.py`, `search.py`, `cli.py`,
+  `server/app.py`, `server/schemas.py`, Vorlagen `new.html`, `draft.html`, `_drafts.html`,
+  `_part_fields.html`, `_existing.html` (neu), `_source.html`, `_icons.html`, `edit.html`,
+  `part.html`, `style.css`, `app.js`, `tests/test_photo.py` und `tests/test_duplicates.py`
+  (neu), `tests/test_drafts.py`, `tests/test_server_write.py`, Doku.
+  - **Foto als Eingabe (D36):** Knopf „Foto“ auf `/neu` neben „Vorschlag erstellen“
+    (Kamera-App des Handys über ein Dateifeld, ohne HTTPS). `app.js` sammelt bis zu vier
+    Fotos, verkleinert sie auf 1600 Pixel und schickt sie fünf Sekunden nach dem letzten
+    Foto von selbst ab. `drafts.create_from_photos` legt den Vorschlag an (Fotos unter
+    `images/`), `photo.stage` läuft als erste Stufe: Die KI liest die Beschriftung und
+    bildet die Eingabe (Herkunft `photo`). `llm.chat_json` nimmt dafür Bilder an.
+  - **Neu suchen:** `drafts.retry_with` (Seite, `lager draft retry`,
+    `POST /api/v1/drafts/<ID>/retry`): neuer Vorschlag mit berichtigtem Suchbegriff, Fotos
+    als Kopie dabei, der alte in den Papierkorb.
+  - **„Gibt es schon im Lager“ (D37):** `search.find_existing` und `existing_for`; Hinweis
+    unter der Bezeichnung (`_existing.html`, beim Tippen über `/neu/vorhanden`), in der
+    Liste der Vorschläge, nach „Vorschlag erstellen“, in `lager draft show`,
+    `GET /api/v1/existing`. Bei gleicher Bezeichnung oder Alias legen Seite und CLI nur mit
+    dem Häkchen bzw. `--trotzdem` an.
+  - **Notizen:** Feld so hoch wie sein Inhalt (`_notes_rows`, 6 bis 30 Zeilen); auf der
+    Bauteilseite bleiben die Zeilenumbrüche erhalten.
 
 ## 3. Arbeitsregeln
 
@@ -244,6 +268,9 @@ Python 3.14 ist für das Benutzerkonto installiert. Das venv liegt in `.venv` (n
 | `lager draft save <ID> [-c <kategorie>] [-p <Bezeichnung>] …`, `lager draft discard <ID>` | Vorschlag als Bauteil speichern (fehlende Angaben aus dem Vorschlag) oder in den Papierkorb |
 | `lager draft prepare <ID>` | Vorschlag noch einmal vorbereiten, z. B. nachdem LM Studio gestartet wurde |
 | `lager draft cancel <ID>` | Vorbereiten abbrechen; danach von Hand ergänzen |
+| `lager draft new --foto <Datei> [--foto <Datei>]` | Vorschlag aus bis zu vier Fotos (Bauteil, Verpackung, Etikett der Tüte): Die KI liest daraus den Suchbegriff |
+| `lager draft retry <ID> "<Suchbegriff>"` | mit einem anderen Suchbegriff neu suchen: neuer Vorschlag (Fotos kommen mit), der alte in den Papierkorb |
+| `lager part new … [--trotzdem]`, `lager draft save … [--trotzdem]` | legen nichts an, wenn es das Bauteil unter einem Alias schon gibt; `--trotzdem` legt es doch an |
 | `lager draft pick <ID> <Nummer>` | einen Treffer aus der Auswahlliste von Mouser in den Vorschlag übernehmen (Nummer aus `lager draft show`); speichert nichts |
 | `lager ai models`, `lager ai use <Modell> [--denkstufe low\|standard]`, `lager ai status` | Modelle in LM Studio mit Anteil auf der Grafikkarte; Modell für alle wählen; Stand von KI, SearXNG und Mouser (nur ob ein Schlüssel eingetragen ist) |
 | `lager ai searxng <Adresse>` | Adresse der eigenen SearXNG speichern und prüfen (`""` schaltet die Recherche ab) |
@@ -299,11 +326,14 @@ src/lager/
                     ins eigene Netz (check_public_url); _open ist die einzige Netz-Stelle
   research.py       Recherche-Stufe: queries_for, Auswahl durch die KI, Datenblatt laden,
                     Lesen mit Belegprüfung (verify), clean; füllt nur Lücken (NOT_NEEDED)
+  photo.py          Fotos als Eingabe: detect, check (Bildformat nach Inhalt), read, stage
+                    (erste Stufe: KI liest die Beschriftung und bildet die Eingabe), clean
   mouser.py         Mouser-Stufe: api_key, search_exact, search_keyword, own_terms, _relevant
                     (Filter der Stichwortsuche), stage, apply, choose, selected, clean;
                     _post ist die einzige Stelle, die zu Mouser geht (in Tests gesperrt)
   drafts.py         Vorschläge („Automatisch ergänzen“): create (Stand queued), process (Stufen aus
                     STAGES, Sperrdatei .in-arbeit), pending, process_pending, load, entries,
+                    create_from_photos (Vorschlag aus Fotos), retry_with (anderer Suchbegriff),
                     choose_candidate (Treffer von Mouser übernehmen),
                     finish (Dateien ins neue Bauteil, Vorschlag weg), save (für die CLI),
                     discard (Papierkorb), describe_source (Herkunft als Text und sicherer Link)
@@ -347,6 +377,8 @@ tests/
   test_research.py       SearXNG, Seiten lesen, Belegprüfung, Recherche-Stufe, Abbrechen, Seite
   test_mouser.py         Mouser: Suche, Fehlertexte ohne Schlüssel, Filter, Stufe, Zusammenspiel mit
                          KI und Recherche, Auswahlliste auf Seite, API und CLI (Attrappe `shop`)
+  test_photo.py          Fotos als Eingabe: Bildformate, Stufe, neu suchen, Seiten, API, CLI
+  test_duplicates.py     „Gibt es schon im Lager“: Kern, Seiten, API, CLI; Höhe des Notizen-Felds
 tools/
   demo_server.py         Wegwerf-Lager mit Server für Sichtprüfungen im Browser (§7a); --ki mit LM Studio,
                          Websuche und Mouser; --mouser nur mit Mouser
@@ -386,7 +418,8 @@ config.yaml              Einstellungen dieses Rechners (nicht in Git, wird aus d
   `draft.yaml` ist ein verworfener Vorschlag (Art `draft`) und kommt nach `_entwuerfe/` zurück.
 - **Vorschlag (D26, D27):** `<root>/_entwuerfe/<Zeitpunkt>/draft.yaml` (Schema 1) mit `id`,
   `created`, `updated`, `status` (queued/running/ready/failed), `error`, `input`, `fields` (je
-  Feld `value` und `source` mit `kind` input/api/library/web, dazu `name`, `url`, `quote`) und
+  Feld `value` und `source` mit `kind` input/api/library/web/ai/photo, dazu `name`, `url`,
+  `quote`) und
   `files`; gefundene Dateien liegen daneben. Während der Bearbeitung liegt dort `.in-arbeit`
   (Sperre, nach 30 Minuten verfallen). draft.yaml wird in einem Schritt ersetzt, nie halb
   geschrieben. Format: KONZEPT.md §6d. Gespeichert wird nur, wenn der Vorschlag fertig ist,
@@ -411,8 +444,20 @@ config.yaml              Einstellungen dieses Rechners (nicht in Git, wird aus d
   `drafts.choose_candidate`. Werte von Mouser tragen `source` {kind: api, name: Mouser, url}.
   Ein Fehler bei Mouser macht den Vorschlag nicht zu `failed`. Der Schlüssel erscheint in
   keiner Ausgabe (auch nicht in Fehlertexten, `as_dict` oder der Einstellungsseite).
-- **Reihenfolge der Stufen:** Eingabe → KI (Suchbegriffe) → Mouser → Recherche (nur Lücken)
-  → KI (Vorausfüllen). Vorrang der Werte: Mouser und belegte Werte vor Vorschlägen der KI.
+- **Foto als Eingabe (D36):** Abschnitt `photo` in `draft.yaml` (`files`, `read`, `term`,
+  `seen`, `confidence`, `model`, `at`, `seconds`, `note`); Fotos im Ordner des Vorschlags
+  unter `images/foto-<n>.<jpg|png|webp>` (Format nach Inhalt, höchstens vier, je 15 MB), in
+  `files` mit `source` {kind: input}. Ein Vorschlag aus Fotos hat zunächst `input: ''`; die
+  Stufe `photo.stage` setzt `input` auf den gelesenen Suchbegriff, die Bezeichnung bekommt
+  `source` {kind: photo}. Bleibt `input` leer, laufen die übrigen Stufen nicht.
+  `Draft.title` (Eingabe, sonst „Foto“) ist der Name für Listen und Meldungen.
+- **Schon vorhanden (D37):** `search.find_existing` liefert Bauteile mit `match`
+  part/alias/similar und `matched`. Verglichen wird ohne Rücksicht auf Groß/Klein, Leer- und
+  Trennzeichen (`search.name_key`). Seite und CLI legen bei part/alias nur mit „trotzdem“
+  an; `POST /api/v1/parts` prüft nicht.
+- **Reihenfolge der Stufen:** Foto → Eingabe → KI (Suchbegriffe) → Mouser → Recherche (nur
+  Lücken) → KI (Vorausfüllen). Vorrang der Werte: Mouser und belegte Werte vor Vorschlägen
+  der KI.
 - **Stufen (drafts.STAGES):** Aufruf `stage(root, doc, cfg, step)`; `step(text)` schreibt den
   Fortschritt und bricht mit `Cancelled` ab, wenn `.abbrechen` im Ordner liegt;
   `step.folder` ist der Ordner des Vorschlags. Fehler mit `for_user = True` erscheinen so,
@@ -440,7 +485,10 @@ config.yaml              Einstellungen dieses Rechners (nicht in Git, wird aus d
   `POST /p/<teil>/dateien/loeschen`, `POST /papierkorb/wiederherstellen`, `POST /index/rebuild`,
   `POST /einstellungen/lager-ordner`, `POST /einstellungen/ordner-waehlen`,
   `POST /papierkorb/oeffnen`, `POST /etiketten/adresse`, `POST /anmelden`, `POST /abmelden`,
-  `POST /vorschlag/<ID>/mouser`, `POST /api/v1/drafts/<ID>/mouser`,
+  `POST /vorschlag/<ID>/mouser`, `POST /api/v1/drafts/<ID>/mouser`, `POST /neu/foto`,
+  `POST /vorschlag/<ID>/eingabe`, `POST /api/v1/drafts/photo`,
+  `POST /api/v1/drafts/<ID>/retry`; lesend dazu `/neu/vorhanden` (Hinweis zum Nachladen) und
+  `/api/v1/existing`,
   `POST /api/v1/{parts,parts/<teil>/files,categories,index/rebuild,trash/<id>/restore}`,
   `PATCH /api/v1/parts/<teil>`, `DELETE /api/v1/parts/<teil>`,
   `DELETE /api/v1/parts/<teil>/files/<pfad>`.
@@ -470,6 +518,16 @@ config.yaml              Einstellungen dieses Rechners (nicht in Git, wird aus d
   (`mouser.api_key`). Nie ausgeben, nie in Doku, Tests oder Commit-Nachrichten schreiben.
   Er steht in der Adresse jeder Anfrage an Mouser: Fehler von `urllib` deshalb nie mit der
   Adresse weiterreichen (`mouser._call` baut eigene Texte).
+- **Foto-Knopf und `.jsonly`:** `.js .jsonly { display: revert }` überschreibt `inline-flex`
+  von `.with-icon`; deshalb gibt es `.js .with-icon.jsonly`. Das Dateifeld für Fotos ist mit
+  JavaScript unsichtbar, wird aber weiter benutzt (`input.click()`); nach jedem Foto leert
+  `app.js` das Feld, damit dasselbe Feld das nächste Foto aufnimmt.
+- **Fotos im Browser prüfen:** Das Werkzeug zum Hochladen setzt eine Datei auf das
+  Dateifeld; das löst denselben Ablauf aus wie die Kamera. Den Knopf selbst nicht anklicken
+  (er öffnet den Dateidialog des Betriebssystems).
+- **„Gibt es schon“ in Tests:** Das Test-Lager enthält IRLZ44N (Alias IRLZ44NTR), IRF540N
+  und IRF9540N. Ein Test, der ein Bauteil unter einem dieser Namen oder Aliase anlegt,
+  braucht `trotzdem` im Formular.
 - **Mouser antwortet in der Sprache des Kontos:** Beschreibungen und Kategorien kommen bei
   Lukas auf Deutsch („Lineare Spannungsregler“). Die Stichwortsuche ist unscharf; ohne den
   Filter `mouser._relevant` stehen fremde Teile in der Liste. Vereinzelt bricht Mouser die
@@ -572,7 +630,8 @@ Was sich bewährt hat:
 
 ## 8. Geprüft und nicht geprüft
 
-- **Geprüft:** `pytest` → 527 Tests bestehen (darunter Mouser 46, Recherche 32). Das
+- **Geprüft:** `pytest` → 583 Tests bestehen (darunter Mouser 46, Recherche 32, Fotos 30,
+  „gibt es schon“ und Notizen 25). Das
   PDF-Lesen wird mit einem im Test erzeugten echten PDF geprüft.
 - **Mouser mit echtem Schlüssel geprüft (2026-12-23):** die Suche für neun Eingaben
   (Ergebnisse in KONZEPT.md §6d „Mouser“); im Browser bei 375 px mit
@@ -585,6 +644,12 @@ Was sich bewährt hat:
   Websuche“ zeigte danach den richtigen Stand; Wechsel auf Gemma auf der Seite entlud Muse,
   der nächste Vorschlag lud Gemma ganz auf die Grafikkarte (samt Laden 20 s). Danach alles
   entladen und LM Studio gestoppt.
+- **Foto als Eingabe geprüft (2026-12-23, `--ki`, 375 px):** mit einem nachgebauten
+  Tütenetikett als Bild. Knopf neben „Vorschlag erstellen“, Vorschaubild, Herunterzählen,
+  zweites Foto dazu, Weiterleitung mit Meldung, Liste („Foto“, dann der Suchbegriff),
+  Prüfseite mit Foto und gelesenem Text. Muse Glimmer las alle Zeilen richtig (33 s);
+  ganzer Vorschlag in 2 min 30 s. Ebenso geprüft: Hinweis „gibt es schon“ beim Tippen,
+  hohes Notizen-Feld. Kein Überlauf, keine Fehler in Konsole und Server-Protokoll.
 - **Recherche mit echten Diensten geprüft** (2026-11-29 und 2026-12-23: SearXNG mit Docker,
   Datenblätter laden und lesen); Ergebnisse in KONZEPT.md §6d.
 - **Mit echtem Modell geprüft für 0.9.0 (2026-11-27, Wegwerf-Lager mit `--ki`, 375 px):** drei
@@ -621,8 +686,12 @@ Was sich bewährt hat:
   Kasten). Das Ordner-Auswahlfenster öffnet sich über den anderen Fenstern; Abbrechen und
   Auswahl kommen im Eingabefeld an.
 - **Von Lukas am Handy geprüft (Stand 0.5.0):** Seiten öffnen, PDF öffnen, QR-Code lesen.
-- **Nicht geprüft:** 0.7.0 bis 0.10.0 bei Lukas an seinem Lager und am echten Handy (die
-  Auswahlliste von Mouser hat er noch nicht gesehen); `lager draft pick` nur in Tests; die
+- **Nicht geprüft:** 0.7.0 bis 0.11.0 bei Lukas an seinem Lager und am echten Handy (die
+  Auswahlliste von Mouser hat er noch nicht gesehen). **Die Kamera am echten Handy:** Der
+  Foto-Knopf wurde nur im Browser am PC ausgelöst (Datei statt Kamera); ob Android und
+  iPhone die Kamera öffnen und nach „OK“ zur Seite zurückkehren, muss Lukas ausprobieren.
+  Fotos echter Bauteile (Gravur, kleine Gehäuse) hat das Modell noch nicht gesehen.
+  `lager draft pick` und `lager draft retry` nur in Tests; die
   Grenze von Mouser (30 Anfragen je Minute) bei vielen Vorschlägen hintereinander; die
   Funktionen aus 0.6.0 am echten Handy; die Dateiauswahl über den echten
   Dateidialog (nur per Skript ausgelöst); Umbenennen oder Löschen, während eine Datei des
@@ -691,19 +760,21 @@ man erkennt, dass er fertig ist.
      Die Rohberichte lagen nur im Scratchpad der Sitzung; ein neu geladenes Modell lässt sich
      mit `probelauf.py reihe` nachtesten.
 
-   **Als Nächstes (Wunsch von Lukas, 2026-12-23): Schritt 6, Foto als Eingabe.** Ein Knopf im
-   Lager öffnet am Handy die Kamera; nach Auslösen und Bestätigen entsteht ohne weiteres
-   Zutun ein Vorschlag: Die KI liest aus dem Foto den Suchbegriff, danach läuft alles wie
-   bisher. Der Entwurf dazu steht in KONZEPT.md §6d „Entwurf: Foto als Eingabe“; gebaut wird
-   erst nach dem Ja von Lukas zu den offenen Punkten dort.
-   **Danach, nach Absprache mit Lukas:**
+   - **Schritt 6, Foto als Eingabe: fertig** (0.11.0, D36), siehe KONZEPT.md §6d „Stand: Foto
+     als Eingabe“. Offen: Probe am echten Handy mit echten Bauteilen (§8), der Strichcode
+     auf der Händlertüte.
+   **Als Nächstes, nach Absprache mit Lukas:**
+   - **Rückmeldung zur Foto-Funktion einarbeiten,** sobald Lukas sie am Handy benutzt hat
+     (Wartezeit von fünf Sekunden, Zahl der Fotos, Lesbarkeit echter Bauteile).
+   - **Bild je Bauteil** (Wunsch von Lukas vom 2026-12-23 „für später“, noch kein Auftrag):
+     KONZEPT.md §10, Idee C. Die Fotos liegen schon in `images/` des Bauteils.
    - **Recherche mit echten Bauteilen nachschärfen** (Ergebnisse der echten Läufe in
      KONZEPT.md §6d).
    - **Weitere Händler** (DigiKey, sobald Lukas einen Schlüssel hat): jede Quelle als eigene
      Stufe nach dem Muster von `mouser.py`; Schlüssel nur in der lokalen `config.yaml`.
      Offen: Bleibt die Herkunft beim gespeicherten Bauteil (KONZEPT.md §6d)?
    Fertig ist jeder Schritt mit Tests, Prüfung im Browser (und mit echten Diensten) und Doku.
-2. **Rückmeldung von Lukas zu 0.7.0 bis 0.10.0 einarbeiten,** sobald er die Knöpfe, den
+2. **Rückmeldung von Lukas zu 0.7.0 bis 0.11.0 einarbeiten,** sobald er die Knöpfe, den
    Papierkorb und „Automatisch ergänzen“ mit KI und Mouser an seinem Lager benutzt hat.
    Eine Frage dazu: Soll ein genauer Treffer zu einem Suchbegriff der KI von selbst
    übernommen werden (heute nur Auswahlliste, D35)?
@@ -732,6 +803,10 @@ man erkennt, dass er fertig ist.
 - **Test-Bauteile im Beispiel-Lager:** Unter `lager/microcontroller/` liegen drei Bauteile aus
   Lukas' Test, eines mit einem Datenblatt eines Herstellers. Sie sind nicht eingecheckt. Sollen
   sie ins Beispiel-Lager oder wieder weg?
+- **Foto als Eingabe:** Passt die Wartezeit von fünf Sekunden vor dem Erstellen? Reichen
+  vier Fotos? Soll der Knopf auch in die Kopfzeile? Soll am Handy auch die Galerie gehen
+  (heute öffnet der Knopf nur die Kamera)?
+- **Bild je Bauteil** (Lukas: „später“): Wann, und woher kommt das Bild bei Teilen ohne Foto?
 - **Automatisch ergänzen** (KONZEPT.md §6d): Welche Händler-Schlüssel später (DigiKey)? KiCad-Dateien von LCSC (`easyeda2kicad`, nur privat)
   nutzen? Soll die Herkunft (z. B. Datenblatt-Link) beim gespeicherten Bauteil in der
   `part.yaml` bleiben?

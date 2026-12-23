@@ -9,9 +9,13 @@
     {% for d in entwuerfe %}
     <li class="draft-item">
       <a class="draft-link" href="/vorschlag/{{ d.id }}">
-        <span class="draft-name">{{ d.input }}</span>
+        <span class="draft-name">{{ d.title }}</span>
         <span class="meta">erstellt am {{ d.created | ortszeit }}</span>
       </a>
+      {% set schon = (entwurf_vorhanden | default({})).get(d.id) %}
+      {% if schon %}
+      <span class="draft-existing">gibt es schon: {% for v in schon %}<a href="/p/{{ v.part | urlencode }}">{{ v.part }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</span>
+      {% endif %}
       <span class="status status-{{ d.status }}">{{ status_label(d.status) }}</span>
     </li>
     {% endfor %}

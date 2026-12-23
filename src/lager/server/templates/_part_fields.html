@@ -6,6 +6,8 @@
 <input id="bezeichnung" type="text" name="bezeichnung" value="{{ form.bezeichnung }}" required
        placeholder="z. B. IRLZ44N oder Arduino Mega 2560" autocomplete="off" autocapitalize="off" spellcheck="false">
 {{ zeige_herkunft(h.get("bezeichnung")) }}
+{# Gibt es das Bauteil schon? Steht beim Laden da und wird beim Tippen nachgeladen (app.js). #}
+<div id="vorhanden" data-check="/neu/vorhanden"{% if entwurf is defined and entwurf %} data-eingabe="{{ entwurf.input }}"{% endif %}>{% include "_existing.html" %}</div>
 <p class="hint">
   Wird zum Ordnernamen und bleibt so geschrieben, wie sie hier steht, auch mit Leerzeichen
   und Kleinbuchstaben. Nicht erlaubt sind &lt; &gt; : " / \ | ? *
@@ -55,5 +57,5 @@
 {{ zeige_herkunft(h.get("aliase")) }}
 
 <label for="notizen">Notizen</label>
-<textarea id="notizen" name="notizen" rows="3">{{ form.notizen }}</textarea>
+<textarea id="notizen" name="notizen" rows="{{ notes_rows(form.notizen) }}">{{ form.notizen }}</textarea>
 {{ zeige_herkunft(h.get("notizen")) }}

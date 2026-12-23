@@ -1,0 +1,24 @@
+{# Hinweis „gibt es schon im Lager“ unter dem Feld Bezeichnung (new.html, draft.html) und zum
+   Nachladen unter /neu/vorhanden (static/app.js, beim Tippen). `vorhanden` kommt aus
+   search.find_existing: Bauteile mit match = part | alias | similar und matched. #}
+{% if vorhanden %}
+{% set sicher = vorhanden | rejectattr("match", "equalto", "similar") | list %}
+<div class="notice existing" role="status">
+  <p><strong>{{ "Gibt es schon im Lager:" if sicher else "Ähnlich im Lager:" }}</strong></p>
+  <ul>
+    {% for v in vorhanden %}
+    <li>
+      <a href="/p/{{ v.part | urlencode }}">{{ v.part }}</a>{% if v.name %} – {{ v.name }}{% endif %}
+      <span class="meta">({% if v.match == "part" %}gleiche Bezeichnung{% elif v.match == "alias" %}trägt den Alias „{{ v.matched }}“{% else %}ähnliche Bezeichnung{% endif %}{% if v.location %}, Fach {{ v.location }}{% endif %}, Menge {{ v.quantity }})</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if sicher %}
+  <p>Ist es dasselbe Bauteil, lege es nicht noch einmal an{% if entwurf is defined and entwurf %}, sondern verwirf den Vorschlag{% endif %}.</p>
+  <label class="check">
+    <input type="checkbox" name="trotzdem" value="1"{% if form is defined and form.trotzdem %} checked{% endif %}>
+    <span>Es ist ein anderes Bauteil: trotzdem anlegen</span>
+  </label>
+  {% endif %}
+</div>
+{% endif %}

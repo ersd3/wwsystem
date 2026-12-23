@@ -21,10 +21,16 @@ Jeder Wert trägt seine Herkunft (`source`), ein leerer Wert keine:
           api      von einer Schnittstelle   (name, z. B. "Mouser"; url: Seite des Bauteils)
           library  aus einer Bibliothek      (name, z. B. "KiCad")
           web      aus einer Quelle im Netz  (url; quote: wörtliche Textstelle als Beleg)
+          ai       von der KI vorausgefüllt, ohne Beleg (D34)
+          photo    von der KI aus einem Foto gelesen (D36)
+
+Ein Vorschlag kann statt aus einer getippten Eingabe aus Fotos entstehen
+(`create_from_photos`, photo.py): Die erste Stufe liest daraus den Suchbegriff.
 """
 from __future__ import annotations
 
 import os
+import shutil
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -35,7 +41,7 @@ import yaml
 
 from . import assist
 from . import files as filesmod
-from . import mouser, names, research, trash
+from . import mouser, names, photo, research, trash
 from . import parts as partmod
 
 DRAFT_DIR = "_entwuerfe"
@@ -47,7 +53,8 @@ MAX_INPUT_LENGTH = 200
 FIELDS = ("part", "category", "subcategory", "name", "manufacturer", "aliases", "tags", "notes")
 LIST_FIELDS = ("aliases", "tags")
 # ai = von der KI vorausgefüllt, ohne Beleg (D34): Lukas prüft es vor dem Speichern.
-SOURCE_KINDS = ("input", "api", "library", "web", "ai")
+# photo = von der KI aus einem Foto gelesen (D36): ebenfalls ohne Beleg.
+SOURCE_KINDS = ("input", "api", "library", "web", "ai", "photo")
 SOURCE_KEYS = ("kind", "name", "url", "quote")
 # Stand eines Entwurfs. Prüfen und speichern lässt er sich, sobald er fertig ist (auch nach
 # einem Fehler: dann ergänzt Lukas von Hand).
@@ -67,10 +74,12 @@ LOCK_FILE = ".in-arbeit"
 CANCEL_FILE = ".abbrechen"
 STALE_SECONDS = 30 * 60
 _TEMP_FILE = ".draft.yaml.neu"
+PHOTO_TITLE = "Foto"  # Name eines Vorschlags aus Fotos, solange kein Suchbegriff da ist
 HEADER = """# draft.yaml — Vorschlag für ein neues Bauteil („Automatisch ergänzen“, KONZEPT.md §6d)
 # Wird erst durch „Speichern“ zum Bauteil. Jeder Wert nennt seine Herkunft (source):
 # input = aus der Eingabe, api = Schnittstelle, library = Bibliothek, web = Quelle im Netz
-# (url, quote = wörtliche Textstelle als Beleg). Ein leerer Wert hat keine Herkunft.
+# (url, quote = wörtliche Textstelle als Beleg), ai = von der KI vorausgefüllt, photo = von
+# der KI aus einem Foto gelesen. Ein leerer Wert hat keine Herkunft.
 """
 # Dateien, die Windows selbst in Ordnern ablegt; sie gehören nicht zum Vorschlag.
 _IGNORED_FILES = {"thumbs.db", "desktop.ini"}
@@ -99,6 +108,7 @@ class Draft:
     error: str = ""  # Grund bei failed
     updated: str = ""  # letzte Änderung des Stands, ISO 8601 in UTC
     ai: dict | None = None  # Hinweise der KI ohne Beleg (assist.py); None = noch keine
+    photo: dict | None = None  # Fotos als Eingabe (photo.py); None = getippte Eingabe
     mouser: dict | None = None  # Suche bei Mouser (mouser.py); None = noch keine
     research: dict | None = None  # Recherche im Netz (research.py); None = noch keine
     log: tuple = ()  # Schritte beim Vorbereiten: ({"at": …, "text": …}, …)
@@ -107,6 +117,13 @@ class Draft:
     def reviewable(self) -> bool:
         """Fertig vorbereitet (oder gescheitert): Lukas kann prüfen und speichern."""
         return self.status in REVIEWABLE
+
+    @property
+    def title(self) -> str:
+        """Name für Listen und Meldungen: die Eingabe; bei Fotos ohne Suchbegriff „Foto“."""
+        if self.input:
+            return self.input
+        return PHOTO_TITLE if self.photo else self.id
 
     def value(self, name: str):
         return self.fields[name]["value"]
@@ -132,6 +149,8 @@ class Draft:
                 {"path": item.path, "size": item.size, "source": dict(item.source)}
                 for item in self.files
             ],
+            "title": self.title,
+            "photo": dict(self.photo) if self.photo is not None else None,
             "ai": dict(self.ai) if self.ai is not None else None,
             "mouser": dict(self.mouser) if self.mouser is not None else None,
             "research": dict(self.research) if self.research is not None else None,
@@ -232,6 +251,7 @@ def load(root: Path, draft_id: str) -> Draft:
         status=status,
         error=str(doc.get("error") or "") if status == "failed" else "",
         updated=str(doc.get("updated") or created),
+        photo=photo.clean(doc["photo"]) if isinstance(doc.get("photo"), dict) else None,
         ai=assist.clean(doc["ai"]) if isinstance(doc.get("ai"), dict) else None,
         mouser=mouser.clean(doc["mouser"]) if isinstance(doc.get("mouser"), dict) else None,
         research=research.clean(doc["research"]) if isinstance(doc.get("research"), dict) else None,
@@ -271,6 +291,8 @@ def title_of(folder: Path) -> str:
     except (OSError, UnicodeDecodeError, yaml.YAMLError):
         doc = {}
     text = names.clean(str(doc.get("input") or "")) if isinstance(doc, dict) else ""
+    if not text and isinstance(doc, dict) and isinstance(doc.get("photo"), dict):
+        return PHOTO_TITLE
     return text or folder.name
 
 
@@ -287,6 +309,8 @@ def describe_source(source: dict) -> dict:
         text = "aus einer Quelle im Netz"
     elif kind == "ai":
         text = "Vorschlag der KI, ohne Beleg – bitte prüfen"
+    elif kind == "photo":
+        text = "von der KI aus dem Foto gelesen – bitte prüfen"
     else:
         return {}
     url = source.get("url", "")
@@ -322,16 +346,35 @@ def _write(folder: Path, doc: dict) -> None:
     os.replace(temp, folder / DRAFT_FILE)
 
 
-def create(root: Path, text: str) -> Draft:
-    """Legt einen Entwurf aus einer Eingabe an (Name, Bestellnummer oder Suchbegriff).
-
-    Kehrt sofort zurück: Der Entwurf wartet (`queued`), bis `process` ihn vorbereitet.
-    """
+def _checked_input(text: str) -> str:
     raw = names.clean(text)
     if not raw:
         raise ValueError("Bitte einen Namen, eine Bestellnummer oder einen Suchbegriff eingeben.")
     if len(raw) > MAX_INPUT_LENGTH:
         raise ValueError(f"Die Eingabe ist zu lang (höchstens {MAX_INPUT_LENGTH} Zeichen).")
+    return raw
+
+
+def create(root: Path, text: str) -> Draft:
+    """Legt einen Entwurf aus einer Eingabe an (Name, Bestellnummer oder Suchbegriff).
+
+    Kehrt sofort zurück: Der Entwurf wartet (`queued`), bis `process` ihn vorbereitet.
+    """
+    return _create(root, _checked_input(text), [])
+
+
+def create_from_photos(root: Path, photos: list[tuple[str, bytes]]) -> Draft:
+    """Legt einen Entwurf aus Fotos an: `photos` sind (Dateiname, Inhalt), bis zu vier.
+
+    Die Fotos liegen danach im Ordner des Vorschlags unter images/. Den Suchbegriff liest
+    die KI beim Vorbereiten aus den Fotos (photo.stage). ValueError, wenn kein Foto dabei
+    ist, eines zu groß ist oder kein Bild.
+    """
+    return _create(root, "", photo.check(photos))
+
+
+def _create(root: Path, raw: str, photos: list[tuple[str, bytes]], note: str = "") -> Draft:
+    """Legt den Ordner an, zuerst die Fotos, zuletzt draft.yaml: Erst damit gibt es den Entwurf."""
     base = drafts_dir(root)
     base.mkdir(parents=True, exist_ok=True)
     folder = trash.claim_stamp_folder(base)
@@ -350,8 +393,17 @@ def create(root: Path, text: str) -> Draft:
         "files": [],
     }
     try:
+        if photos:
+            (folder / photo.PHOTO_DIR).mkdir()
+            paths = []
+            for name, data in photos:
+                (folder / photo.PHOTO_DIR / name).write_bytes(data)
+                paths.append(f"{photo.PHOTO_DIR}/{name}")
+            doc["files"] = [{"path": path, "source": {"kind": "input"}} for path in paths]
+            doc["photo"] = dict(photo.clean({"files": paths}), note=note)
         _write(folder, doc)
     except OSError:
+        shutil.rmtree(folder, ignore_errors=True)  # eben erst angelegt, enthält nur diese Fotos
         _remove_folder(folder, base)
         raise
     return load(root, folder.name)
@@ -367,6 +419,7 @@ class Cancelled(Exception):
 
 
 CANCELLED_TEXT = "Das Vorbereiten wurde abgebrochen. Die Werte lassen sich von Hand ergänzen."
+RETRY_NOTE = "Der Suchbegriff wurde von Hand eingegeben."
 MAX_LOG = 50
 
 
@@ -392,15 +445,23 @@ def _stage_input(root: Path, doc: dict, cfg: dict, step: Progress) -> None:
     """Stufe 1: die Eingabe als Bezeichnung vorschlagen (nur Leerzeichen aufgeräumt)."""
     part = doc["fields"].setdefault("part", {})
     if not _clean_value("part", part.get("value")):
-        doc["fields"]["part"] = {"value": names.clean(doc.get("input")), "source": {"kind": "input"}}
+        text = names.clean(doc.get("input"))
+        # Hat die KI die Eingabe aus einem Foto gelesen, ist sie nicht von Lukas getippt.
+        section = doc.get("photo") if isinstance(doc.get("photo"), dict) else {}
+        from_photo = bool(text) and names.clean(section.get("term")) == text
+        doc["fields"]["part"] = {"value": text, "source": {"kind": "photo" if from_photo else "input"}}
 
 
 # Die Stufen eines Vorschlags, in dieser Reihenfolge (KONZEPT.md §6d). Jede bekommt das Lager,
 # den Inhalt von draft.yaml (zum Ergänzen), die Einstellungen und `step` für den Fortschritt.
+# Ganz vorn steht das Foto (photo.py): Es macht aus Fotos die Eingabe. Bleibt die Eingabe
+# danach leer (nichts zu erkennen, keine KI), enden die Stufen dort: Ohne Suchbegriff gibt es
+# nichts zu suchen.
 # Stufe 2 ist die KI (Suchbegriffe und Einordnung, assist.py), dann Mouser (mouser.py), die
 # Recherche im Netz für die Lücken (research.py) und das Vorausfüllen durch die KI. Weitere
 # Händler und KiCad kommen später dazu.
 STAGES: tuple[Callable[[Path, dict, dict, Progress], None], ...] = (
+    photo.stage,
     _stage_input,
     assist.stage,
     mouser.stage,
@@ -461,9 +522,11 @@ def process(root: Path, draft_id: str, cfg: dict | None = None) -> bool:
         _write(folder, doc)
         step = Progress(folder, doc)
         try:
-            for stage in STAGES:
+            for number, stage in enumerate(STAGES):
                 if (folder / CANCEL_FILE).exists():
                     raise Cancelled(CANCELLED_TEXT)
+                if number and not names.clean(doc.get("input")):
+                    break  # Foto ohne lesbare Bezeichnung: nichts zu suchen
                 stage(root, doc, cfg or {}, step)
         except Exception as e:  # noqa: BLE001 - eine Stufe darf den Arbeiter nicht anhalten
             # Fehler mit einem Grund für Lukas (z. B. „KI nicht erreichbar“) so, wie sie sind;
@@ -515,6 +578,29 @@ def requeue(root: Path, draft_id: str) -> Draft:
         doc.update({"status": "queued", "error": "", "updated": _now()})
         _write(folder, doc)
     return load(root, draft_id)
+
+
+def retry_with(root: Path, draft_id: str, text: str) -> Draft:
+    """Bereitet einen Vorschlag mit einem anderen Suchbegriff neu vor; gibt den neuen zurück.
+
+    Zum Beispiel, wenn die KI das Foto falsch gelesen hat oder nichts erkennen konnte. Es
+    entsteht ein neuer Vorschlag mit dieser Eingabe; die Fotos kommen als Kopie mit. Der alte
+    wandert in den Papierkorb (wie bei `discard`), samt allem, was für ihn geladen wurde.
+    ValueError, wenn die Eingabe fehlt oder der alte gerade vorbereitet wird.
+    """
+    old = load(root, draft_id)
+    if (old.folder / LOCK_FILE).exists() and not _lock_is_stale(old.folder / LOCK_FILE):
+        raise ValueError("Der Vorschlag wird gerade vorbereitet. Bitte gleich noch einmal versuchen.")
+    raw = _checked_input(text)
+    photos = []
+    for rel in (old.photo or {}).get("files", []):
+        try:
+            photos.append((Path(rel).name, old.folder.joinpath(*rel.split("/")).read_bytes()))
+        except OSError:
+            continue  # ein fehlendes Foto hält die neue Suche nicht auf
+    new = _create(root, raw, photos, RETRY_NOTE if photos else "")
+    discard(root, draft_id)
+    return new
 
 
 def choose_candidate(root: Path, draft_id: str, number: str) -> Draft:
@@ -602,7 +688,7 @@ def ensure_reviewable(draft: Draft) -> None:
     """ValueError, solange ein Entwurf noch wartet oder vorbereitet wird."""
     if not draft.reviewable:
         raise ValueError(
-            f"Der Vorschlag „{draft.input}“ wird noch vorbereitet ({STATUS_LABELS[draft.status]}). "
+            f"Der Vorschlag „{draft.title}“ wird noch vorbereitet ({STATUS_LABELS[draft.status]}). "
             "Gespeichert werden kann er, sobald er fertig ist."
         )
 

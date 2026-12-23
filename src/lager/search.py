@@ -6,7 +6,9 @@ sie unverändert aus, damit beide Schnittstellen dieselben Daten zeigen.
 from __future__ import annotations
 
 import sqlite3
-from typing import Any
+from typing import Any, Sequence
+
+from . import names as namesmod
 
 MAX_LIMIT = 500
 
@@ -163,3 +165,106 @@ def find_file(conn: sqlite3.Connection, rel_path: str) -> dict[str, Any] | None:
         (rel_path,),
     ).fetchone()
     return dict(row) if row is not None else None
+
+
+# ------------------------------------------------------------------ schon vorhanden?
+
+MIN_SIMILAR = 5  # ab so vielen Zeichen gilt „beginnt gleich“ als ähnlich
+
+
+def name_key(text: str) -> str:
+    """Zum Vergleichen von Bezeichnungen: nur Buchstaben und Ziffern, klein.
+
+    „IRLZ 44N“, „irlz44n“ und „IRLZ-44N“ sind damit dasselbe.
+    """
+    return "".join(ch for ch in str(text or "").casefold() if ch.isalnum())
+
+
+def find_existing(
+    conn: sqlite3.Connection,
+    names: list[str],
+    similar_to: list[str] | None = None,
+    limit: int = 5,
+) -> list[dict[str, Any]]:
+    """Bauteile im Lager, die es unter einem dieser Namen schon gibt (Wunsch von Lukas, 2026-12-23).
+
+    Jeder Treffer ist das Bauteil wie bei `get_part`, dazu `match` und `matched` (der Name,
+    der passte). Arten, in dieser Reihenfolge:
+
+        part     die Bezeichnung ist dieselbe (ohne Rücksicht auf Groß/Klein, Leer- und Trennzeichen)
+        alias    ein Alias des Bauteils ist derselbe
+        similar  die Bezeichnung beginnt wie einer der Namen aus `similar_to` oder umgekehrt
+                 (z. B. IRF540 und IRF540N); nur ein Hinweis, nie ein Hindernis
+
+    Verglichen wird im Programm, nicht in SQL: Ein Lager hat höchstens einige tausend Bauteile.
+    """
+    wanted: dict[str, str] = {}
+    for name in names:
+        key = name_key(name)
+        if len(key) >= 2 and key not in wanted:
+            wanted[key] = " ".join(str(name).split())
+    similar: dict[str, str] = {}
+    for name in similar_to or []:
+        key = name_key(name)
+        if len(key) >= MIN_SIMILAR:
+            similar[key] = " ".join(str(name).split())
+    if not wanted and not similar:
+        return []
+
+    found: dict[int, tuple[int, str, str]] = {}  # id -> (Rang, Art, passender Name)
+
+    def note(part_id: int, rank: int, match: str, matched: str) -> None:
+        if part_id not in found or rank < found[part_id][0]:
+            found[part_id] = (rank, match, matched)
+
+    for row in conn.execute("SELECT id, part FROM parts"):
+        key = name_key(row["part"])
+        if key in wanted:
+            note(row["id"], 0, "part", wanted[key])
+            continue
+        if len(key) < MIN_SIMILAR:
+            continue
+        for other, original in similar.items():
+            if key.startswith(other) or other.startswith(key):
+                note(row["id"], 2, "similar", original)
+                break
+    for row in conn.execute("SELECT part_id, alias FROM part_aliases"):
+        key = name_key(row["alias"])
+        if key in wanted:
+            note(row["part_id"], 1, "alias", wanted[key])
+
+    result = []
+    for part_id, (rank, match, matched) in sorted(found.items(), key=lambda item: item[1][0]):
+        row = conn.execute(_PART_SELECT + " WHERE p.id = ?", (part_id,)).fetchone()
+        if row is not None:
+            result.append(dict(_part_dict(conn, row), match=match, matched=matched))
+    result.sort(key=lambda item: ({"part": 0, "alias": 1, "similar": 2}[item["match"]], item["part"].casefold()))
+    return result[:limit]
+
+
+def existing_for(
+    conn: sqlite3.Connection, designation: str, aliases: Sequence[str] = (), text: str = ""
+) -> list[dict[str, Any]]:
+    """Bauteile, die es zu einem neuen Bauteil oder Vorschlag schon gibt (siehe find_existing).
+
+    Geprüft werden die Bezeichnung, die Aliase und, bei einem Vorschlag, die Eingabe samt ihrer
+    Wörter, die wie eine Bestellnummer aussehen. Ähnliche Bezeichnungen kommen als Hinweis dazu.
+    """
+    candidates = [designation, *aliases, text, *namesmod.number_words(text)]
+    return find_existing(conn, [n for n in candidates if n and str(n).strip()], [designation, text])
+
+
+def duplicates(found: Sequence[dict]) -> list[dict]:
+    """Nur die sicheren Treffer (gleiche Bezeichnung oder Alias), ohne die ähnlichen."""
+    return [item for item in found if item["match"] != "similar"]
+
+
+def describe_existing(item: dict) -> str:
+    """Ein Treffer als Text für CLI und Meldungen: „IRLZ44N (trägt den Alias „X“, Fach A-03-2, Menge 5)“."""
+    how = {
+        "part": "gleiche Bezeichnung",
+        "alias": f"trägt den Alias „{item['matched']}“",
+        "similar": "ähnliche Bezeichnung",
+    }[item["match"]]
+    place = f", Fach {item['location']}" if item["location"] else ""
+    return f"{item['part']} ({how}{place}, Menge {item['quantity']})"

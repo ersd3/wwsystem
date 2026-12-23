@@ -35,7 +35,7 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import llm, research, websearch
+from . import llm, names, research, websearch
 
 NAME = "Mouser"
 API = "https://api.mouser.com/api/v1/search"
@@ -201,9 +201,7 @@ def _alnum(text) -> str:
 def own_terms(text: str) -> list[str]:
     """Die Eingabe und ihre Wörter, die wie eine Bestellnummer aussehen (mit Ziffer, ab 4 Zeichen)."""
     text = " ".join(str(text or "").split())
-    wanted = [text] + [
-        word for word in text.split() if len(word) >= 4 and any(ch.isdigit() for ch in word)
-    ]
+    wanted = [text, *names.number_words(text)]
     unique: dict[str, str] = {}
     for term in wanted:
         if term and _compact(term) not in unique:
@@ -337,7 +335,7 @@ def apply(doc: dict, part: dict, folder: Path | None, step=None) -> None:
             kept.append(old_part)
     if kept != aliases:
         alias_source = current.get("source") if aliases and isinstance(current.get("source"), dict) else {}
-        if not aliases and old_kind in ("input", "ai"):
+        if not aliases and old_kind in ("input", "ai", "photo"):
             alias_source = {"kind": old_kind}
         fields["aliases"] = {"value": kept, "source": alias_source if kept else {}}
 

@@ -62,7 +62,7 @@
         <dt>Tags</dt>
         <dd>{% for tag in teil.tags %}<a class="tag" href="/?q={{ tag | urlencode }}">{{ tag }}</a> {% endfor %}</dd>
         {% endif %}
-        {% if teil.notes %}<dt>Notizen</dt><dd>{{ teil.notes }}</dd>{% endif %}
+        {% if teil.notes %}<dt>Notizen</dt><dd class="notes">{{ teil.notes }}</dd>{% endif %}
         <dt>Ordner</dt><dd class="path">{{ teil.path }}</dd>
       </dl>
     </section>

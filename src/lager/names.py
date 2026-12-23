@@ -23,6 +23,15 @@ def clean(raw: str) -> str:
     return " ".join(str(raw or "").split())
 
 
+def number_words(text: str) -> list[str]:
+    """Die Wörter eines Textes, die wie eine Bestellnummer aussehen (mit Ziffer, ab 4 Zeichen).
+
+    „NE555P dip8“ -> [„NE555P“, „dip8“]; „pico h“ -> []. Damit suchen Mouser und die Prüfung
+    „gibt es schon“ auch nach dem Teil einer längeren Eingabe.
+    """
+    return [w for w in clean(text).split() if len(w) >= 4 and any(ch.isdigit() for ch in w)]
+
+
 def check(name: str, what: str = "Die Bezeichnung") -> None:
     """Prüft einen (schon bereinigten) Namen. Ein ungültiger Name löst einen ValueError aus."""
     if not name:

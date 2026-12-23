@@ -37,6 +37,16 @@ class Part(BaseModel):
     files: List[FileEntry]
 
 
+class ExistingPart(Part):
+    match: str  # part (gleiche Bezeichnung) | alias (trägt diesen Alias) | similar (beginnt gleich)
+    matched: str  # der Name, der passte
+
+
+class ExistingResult(BaseModel):
+    anzahl: int
+    treffer: List[ExistingPart]
+
+
 class NewPart(BaseModel):
     part: str
     category: str
@@ -145,6 +155,20 @@ class DraftResearch(BaseModel):
     note: str = ""
 
 
+class DraftPhoto(BaseModel):
+    """Fotos als Eingabe: was die KI darauf gelesen hat (ohne Beleg)."""
+
+    files: List[str] = []  # relativ zum Ordner des Vorschlags, z. B. images/foto-1.jpg
+    read: List[str] = []  # gelesene Beschriftung, Zeile für Zeile
+    term: str = ""  # Suchbegriff daraus; leer, wenn nichts zu erkennen war
+    seen: str = ""  # was zu sehen ist, in wenigen Worten
+    confidence: str = ""  # high | medium | low
+    model: str = ""
+    at: str = ""
+    seconds: float = 0
+    note: str = ""
+
+
 class DraftMouserCandidate(BaseModel):
     number: str  # Bestellnummer des Herstellers
     mouser_number: str = ""
@@ -184,11 +208,13 @@ class Draft(BaseModel):
     updated: str  # letzte Änderung des Stands, ISO 8601, UTC
     status: str  # queued (wartet) | running (in Arbeit) | ready (bereit zum Prüfen) | failed
     error: str  # Grund bei failed, sonst leer
-    input: str  # was eingegeben wurde
+    input: str  # was eingegeben wurde; bei Fotos der Suchbegriff, den die KI gelesen hat
+    title: str = ""  # Name für Listen: die Eingabe, sonst „Foto“
     path: str  # relativ zum Lager-Root
     fields: Dict[str, DraftField]  # part, category, subcategory, name, manufacturer, aliases, tags, notes
     files: List[DraftFile]
     ai: Optional[DraftAi] = None  # None, solange die KI-Stufe noch nicht gelaufen ist
+    photo: Optional[DraftPhoto] = None  # None bei einer getippten Eingabe
     mouser: Optional[DraftMouser] = None  # None, solange Mouser nicht gefragt wurde
     research: Optional[DraftResearch] = None  # None, solange die Recherche nicht gelaufen ist
     log: List[DraftLogEntry] = []  # Schritte beim Vorbereiten
@@ -202,6 +228,10 @@ class DraftList(BaseModel):
 
 class NewDraft(BaseModel):
     input: str  # Name, Bestellnummer oder Suchbegriff
+
+
+class DraftRetry(BaseModel):
+    input: str  # der berichtigte Suchbegriff
 
 
 class DraftDiscardResult(BaseModel):

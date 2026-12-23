@@ -15,6 +15,7 @@ nie ins Netz.
 """
 from __future__ import annotations
 
+import base64
 import json
 import time
 import urllib.error
@@ -91,15 +92,28 @@ def _http_detail(error: urllib.error.HTTPError) -> str:
 
 
 def chat_json(
-    settings: LlmSettings, system: str, user: str, schema: dict, name: str = "antwort"
+    settings: LlmSettings,
+    system: str,
+    user: str,
+    schema: dict,
+    name: str = "antwort",
+    images: list[tuple[str, bytes]] | None = None,
 ) -> tuple[dict, dict]:
     """Fragt das Modell und verlangt eine Antwort nach JSON-Schema.
 
-    Gibt (Antwort, Angaben) zurück; Angaben: model, seconds, tokens. Fehler als LlmError.
+    `images` sind Bilder zur Frage als (MIME-Typ, Inhalt); das Modell muss Bilder lesen
+    können. Gibt (Antwort, Angaben) zurück; Angaben: model, seconds, tokens. Fehler als
+    LlmError.
     """
+    content: str | list = user
+    if images:
+        content = [{"type": "text", "text": user}]
+        for mime, data in images:
+            url = f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
+            content.append({"type": "image_url", "image_url": {"url": url}})
     body = {
         "model": settings.model,
-        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
         "temperature": 0.2,
         "max_tokens": MAX_TOKENS,
         "response_format": {

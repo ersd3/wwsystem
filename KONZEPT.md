@@ -296,14 +296,14 @@ normale Kamera-App des Handys öffnet sie; eine eigene App ist nicht nötig (D8)
   Rechnen in Millimetern). Das Druckbild ist HTML mit festen mm-Maßen; ein PDF wird nicht
   erzeugt, der Browser kann aber als PDF drucken.
 
-## 6d. Automatisch ergänzen (D25; Schritte 1, 2 (Mouser), 3 und 5 umgesetzt in 0.8.0 bis 0.10.0)
+## 6d. Automatisch ergänzen (D25; Schritte 1, 2 (Mouser), 3, 5 und 6 umgesetzt in 0.8.0 bis 0.11.0)
 
 Von Lukas am 2026-11-26 bestätigter Plan. Umgesetzt sind der Probelauf (Schritt 0, Ergebnisse
 unten), das Grundgerüst „Vorschlag“ (Schritt 1), Mouser als erste Händler-Schnittstelle
 (Schritt 2, 0.10.0), die Hinweise der KI (Schritt 3) mit Modellauswahl, die Recherche im Netz
-über SearXNG (Schritt 5) und das Vorausfüllen durch die KI, siehe „Stand“. Lukas möchte sich
-nicht auf einen Händler verlassen; DigiKey kommt später (er bekommt gerade keinen Schlüssel).
-Als Nächstes gewünscht (Lukas, 2026-12-23): das Foto als Eingabe (Schritt 6).
+über SearXNG (Schritt 5), das Vorausfüllen durch die KI und das Foto als Eingabe (Schritt 6,
+0.11.0), siehe „Stand“. Lukas möchte sich nicht auf einen Händler verlassen; DigiKey kommt
+später (er bekommt gerade keinen Schlüssel).
 
 **Ziel.** Beim Anlegen eines Bauteils gibt Lukas einen Namen, ein Foto oder einen Screenshot
 (z. B. einer Shop-Seite) ein und wählt „Automatisch ergänzen“. Das Programm sucht Datenblatt,
@@ -342,6 +342,7 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
 
 | Stufe | Was passiert | Herkunft im Vorschlag |
 |---|---|---|
+| 0 | Nur bei Fotos: Die KI liest die Beschriftung und bildet daraus die Eingabe | „aus dem Foto gelesen“ |
 | 1 | Eingabe aufräumen (Leerzeichen, Groß/Klein), ohne KI | – |
 | 2 | KI bildet Suchbegriffe und ordnet ein: Händlerteil, Modul/No-Name oder generisch (nur ein Wert, z. B. 10 kΩ) | Suchbegriffe sichtbar |
 | 3 | Mouser: genau ein Teil mit der eingegebenen Bestellnummer wird übernommen; sonst eine Auswahlliste (Bestellnummer, Hersteller, Beschreibung) zum Antippen; findet Mouser nichts, füllt Stufe 5 die Lücken | „von Mouser“ |
@@ -363,8 +364,9 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
 5. KI-Recherche für die Lücken mit Belegprüfung und Fortschrittsseite (Stufe 5). **Erste
    Fassung in 0.9.0** (SearXNG, Datenblatt laden, Hersteller und Beschreibung mit Beleg,
    Fortschritt und Abbrechen); seit 0.9.1 liest sie das Datenblatt, siehe „Stand“.
-6. Foto und Screenshot als Eingabe; am Handy über die Kamera (Dateifeld, geht ohne HTTPS),
-   dazu der Barcode auf der Händlertüte.
+6. Foto und Screenshot als Eingabe; am Handy über die Kamera (Dateifeld, geht ohne HTTPS).
+   **Umgesetzt in 0.11.0**, siehe „Stand: Foto als Eingabe“. Offen: der Barcode auf der
+   Händlertüte.
 7. MCP-Server (bisher Phase 4), damit LM Studio Bionic und spätere Assistenten dieselben
    Funktionen nutzen. Auch dann gilt: Gespeichert wird nur durch Lukas.
 
@@ -393,8 +395,8 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
   Neustart, oder wenn ein anderes Programm einen Vorschlag angelegt hat). Eine Sperrdatei
   `.in-arbeit` im Ordner des Vorschlags verhindert, dass zwei Prozesse ihn zugleich
   bearbeiten; ist sie älter als 30 Minuten, gilt die Bearbeitung als abgebrochen und beginnt
-  neu. Die Stufen sind eine Liste (`drafts.STAGES`): Eingabe, KI (Suchbegriffe), Mouser,
-  Recherche, KI (Vorausfüllen); KiCad kommt dort dazu.
+  neu. Die Stufen sind eine Liste (`drafts.STAGES`): Foto, Eingabe, KI (Suchbegriffe),
+  Mouser, Recherche, KI (Vorausfüllen); KiCad kommt dort dazu.
   Die CLI (`lager draft new`) bereitet sofort vor und wartet darauf.
 - **Stufe 1 schlägt die Bezeichnung aus der Eingabe vor** (nur Leerzeichen aufgeräumt); die
   späteren Stufen ersetzen und ergänzen sie (siehe die folgenden „Stand“-Abschnitte).
@@ -407,15 +409,22 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
   updated: '2026-11-27T09:15:01Z'
   status: ready                  # queued | running | ready | failed
   error: ''                      # Grund bei failed
-  input: irlz44 mosfet to220     # was eingegeben wurde
+  input: irlz44 mosfet to220     # was eingegeben wurde; bei Fotos der gelesene Suchbegriff
   fields:                        # part, category, subcategory, name, manufacturer, aliases, tags, notes
     part:
       value: irlz44 mosfet to220
-      source: {kind: input}      # input | api | library | web | ai, dazu name, url, quote
+      source: {kind: input}      # input | api | library | web | ai | photo, dazu name, url, quote
     name:
       value: ''
       source: {}                 # leerer Wert: keine Herkunft
   files: []                      # [{path, source}] für Dateien im Ordner des Vorschlags
+  photo:                         # nur bei Fotos als Eingabe (ab 0.11.0, D36)
+    files: [images/foto-1.jpg]   # Fotos im Ordner des Vorschlags
+    read: [IRLZ44N, IOR 543P]    # was die KI gelesen hat, wörtlich
+    term: IRLZ44N                # Suchbegriff daraus; leer, wenn nichts zu erkennen war
+    seen: Transistor im TO-220-Gehäuse
+    confidence: high             # high | medium | low
+    note: ''                     # z. B. „Auf den Fotos war keine Bezeichnung zu erkennen …“
   ai:                            # Hinweise der KI ohne Beleg (ab 0.9.0, D30); füllen keine Felder
     model: meta/muse-glimmer
     search_terms: [IRLZ44N, IRLZ44 TO-220]
@@ -447,9 +456,10 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
 
   Menge und Lagerfach stehen bewusst nicht darin: Die trägt nur Lukas ein. Beim Lesen wird
   bereinigt: unbekannte Herkunftsarten zählen nicht, ein Link wird nur bei `http(s)` zum Link.
-- **Zugänge:** Seite (siehe oben), CLI `lager draft new | list | show | pick | save | discard`
-  und API `GET/POST /api/v1/drafts`, `GET/DELETE /api/v1/drafts/{id}`,
-  `POST /api/v1/drafts/{id}/mouser` (Treffer übernehmen). Speichern gibt es nur auf der
+- **Zugänge:** Seite (siehe oben), CLI `lager draft new | list | show | pick | retry | save |
+  discard` und API `GET/POST /api/v1/drafts`, `POST /api/v1/drafts/photo`,
+  `GET/DELETE /api/v1/drafts/{id}`, `POST /api/v1/drafts/{id}/mouser` (Treffer übernehmen),
+  `POST /api/v1/drafts/{id}/retry` (anderer Suchbegriff). Speichern gibt es nur auf der
   Seite und in der CLI, bewusst nicht über die API (Grundsatz 1, D26).
 - **Weiter offen:** ob die Herkunft beim gespeicherten Bauteil erhalten bleibt (z. B.
   Datenblatt-Link und Händler-Nummer in der `part.yaml`). Heute verschwindet `draft.yaml` beim
@@ -620,7 +630,8 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
    sinngemäß da oder verteilt auf mehrere Stellen, fällt er durch („nicht übernommen“).
 3. Gelesen werden die ersten 6 Seiten eines PDF und die ersten 6000 Zeichen je Quelle, höchstens
    vier Quellen je Bauteil. Was weiter hinten steht, sieht die KI nicht.
-4. Eingescannte PDFs und Bilder liefern keinen Text (keine Texterkennung).
+4. Eingescannte PDFs und Bilder in Webseiten liefern keinen Text (keine Texterkennung). Nur
+   die Fotos, die Lukas selbst aufnimmt, liest das Modell (Stufe 0).
 5. Viele Händler- und Herstellerseiten sperren automatische Abrufe oder laden ihre Inhalte erst
    per JavaScript; dann ist die Seite leer oder nicht ladbar.
 6. Die KI wählt die Quellen. Sie kann ein falsches Datenblatt wählen (ähnliche Teilenummer);
@@ -771,52 +782,87 @@ Datenblatt des IRLZ44N von Mouser ist ein PDF, dessen Text sich nicht lesen läs
 Zeichennamen); die Notizen der KI stammen in diesem Fall aus ihrem Wissen, nicht aus dem
 Datenblatt.
 
-**Entwurf: Foto als Eingabe (Schritt 6, Wunsch von Lukas vom 2026-12-23, noch nicht gebaut)**
+**Stand: Foto als Eingabe (Schritt 6, 0.11.0, D36, Auftrag von Lukas vom 2026-12-23)**
 
-Lukas' Wunsch: ein Knopf im Lager, der die Kamera öffnet; auslösen, bestätigen, und der
-Vorschlag entsteht von selbst: Die KI macht aus dem Foto den Suchbegriff, danach läuft alles
-wie bisher. So ließe es sich bauen:
+Lukas' Wunsch: ein Knopf, der die Kamera öffnet; auslösen, bestätigen, und der Vorschlag
+entsteht von selbst. Der Knopf soll auf „Neues Bauteil“ neben „Vorschlag erstellen“ sitzen,
+und mehr als ein Foto soll möglich sein.
 
-1. **Knopf:** ein Kamera-Symbol in der Kopfzeile neben dem Plus (auf jeder Seite erreichbar)
-   und im Kasten „Automatisch ergänzen“ auf `/neu`. Dahinter steht ein Dateifeld
-   `<input type="file" accept="image/*" capture="environment">`. Am Handy öffnet es die
-   Kamera-App des Telefons (Rückkamera). Auslösen und „OK“ bzw. „Foto benutzen“ gehören zur
-   Kamera-App: Das ist die Bestätigung. Danach schickt die Seite das Foto von selbst ab. Das
-   geht ohne HTTPS (anders als eine Kamera-Vorschau in der Seite, s. §7 „Mobile App = Web-Oberfläche“). Am PC öffnet
-   derselbe Knopf die Dateiauswahl: So gehen auch Screenshots einer Shop-Seite (Grundsatz 6).
-2. **Verkleinern im Browser:** Die Seite rechnet das Foto vor dem Senden auf höchstens
-   1600 Pixel Kantenlänge herunter (JPEG). Das spart Zeit im WLAN und beim Modell, entfernt
-   nebenbei die Angaben in der Bilddatei (Ort, Gerät) und braucht kein neues Paket auf dem
-   Server. Ohne JavaScript wird das Original geschickt (Grenze etwa 15 MB).
-3. **Vorschlag:** `POST /neu/foto` legt einen Vorschlag ohne Eingabe an, das Foto liegt in
-   seinem Ordner (`images/foto.jpg`). Die Seite kommt sofort zurück („Foto wird ausgewertet“),
-   das nächste Bauteil kann gleich fotografiert werden; alles Weitere macht der Arbeiter.
-4. **Neue Stufe ganz vorn** (`photo.py`): Die KI bekommt das Foto und liest den Aufdruck auf
-   dem Bauteil oder das Etikett der Händlertüte. Antwort nach Schema: `gelesen` (wörtlich, was
-   auf dem Foto steht), `suchbegriff`, `art`, `sicherheit`. Der Suchbegriff wird zur Eingabe
-   des Vorschlags; ab da laufen die Stufen wie heute (Suchbegriffe, Mouser, Recherche,
-   Vorausfüllen). Die Bezeichnung trägt die Herkunft „von der KI aus dem Foto gelesen – bitte
-   prüfen“ (Warnfarbe, neue Herkunftsart `photo`). `llm.py` bekommt dafür die Übergabe von
-   Bildern (wie im Probelauf, Aufgabe D, die alle drei Modelle gelöst haben).
-5. **Prüfseite:** zeigt das Foto, den gelesenen Text und den Suchbegriff. Ein Feld „Eingabe
-   ändern und neu suchen“ startet die Stufen mit einem berichtigten Begriff neu (auch nützlich,
-   wenn sich Lukas vertippt hat). Erkennt die KI nichts, ist der Vorschlag trotzdem fertig, mit
-   dem Hinweis „Auf dem Foto war keine Beschriftung zu erkennen“ und diesem Feld.
-6. **Beim Speichern** kommt das Foto wie jede Datei des Vorschlags in den Ordner des Bauteils
-   (`images/`); CLI: `lager draft new --foto <Datei>`; API: `POST /api/v1/drafts/photo`.
+- **Knopf „Foto“** im Kasten „Automatisch ergänzen“ auf `/neu`, neben „Vorschlag erstellen“.
+  Dahinter steht ein Dateifeld mit `accept="image/*" capture="environment"`: Am Handy öffnet
+  es die Kamera-App (Rückkamera); Auslösen und „OK“ gehören zur Kamera-App. Das geht ohne
+  HTTPS. Am PC öffnet derselbe Knopf die Dateiauswahl; so gehen auch Screenshots einer
+  Shop-Seite (Grundsatz 6).
+- **Von selbst, mit Bedenkzeit:** Nach dem Foto zeigt die Seite ein Vorschaubild und zählt fünf
+  Sekunden herunter; dann entsteht der Vorschlag ohne weiteres Zutun. „Weiteres Foto“ hält das
+  an und nimmt noch eines dazu (bis zu vier, etwa Bauteil und Etikett der Tüte), danach zählt
+  sie neu. „Jetzt erstellen“ kürzt ab, „Abbrechen“ verwirft die Fotos. Ohne JavaScript ist es
+  ein normales Formular mit eigenem Knopf.
+- **Verkleinern im Browser:** Vor dem Senden rechnet die Seite jedes Foto auf höchstens
+  1600 Pixel Kantenlänge herunter und speichert es als JPEG neu. Das spart Zeit im WLAN und
+  beim Modell, entfernt die Angaben in der Bilddatei (Ort, Gerät) und braucht kein neues
+  Paket. Gelingt es nicht, geht das Original hinaus (Grenze 15 MB je Foto).
+- **Vorschlag:** `POST /neu/foto` legt einen Vorschlag ohne Eingabe an; die Fotos liegen in
+  seinem Ordner unter `images/foto-1.jpg` … (Format am Inhalt erkannt: JPEG, PNG, WebP; der
+  Name vom Handy zählt nicht). Die Seite kommt sofort zurück; alles Weitere macht der
+  Arbeiter. In Listen heißt der Vorschlag „Foto“, bis der Suchbegriff gelesen ist.
+- **Neue Stufe ganz vorn** (`photo.py`): Die KI bekommt alle Fotos in einer Anfrage und
+  antwortet nach Schema: `gelesen` (jede Beschriftung, wörtlich), `suchbegriff`, `gesehen`,
+  `sicherheit`. Der Suchbegriff wird zur Eingabe; ab da laufen die Stufen wie bisher
+  (Suchbegriffe, Mouser, Recherche, Vorausfüllen). Die Bezeichnung trägt die neue Herkunft
+  `photo`: „von der KI aus dem Foto gelesen – bitte prüfen“ (Warnfarbe). Die KI darf sie beim
+  Vorausfüllen durch die übliche Bezeichnung ersetzen, wie eine getippte Eingabe.
+- **Nichts zu erkennen, keine KI:** Dann bleibt die Eingabe leer, die übrigen Stufen laufen
+  nicht (es gibt nichts zu suchen), und der Vorschlag ist trotzdem fertig, mit den Fotos und
+  einem Hinweis. Ist die KI nicht erreichbar, steht der Vorschlag auf „Fehler“; „Erneut
+  vorbereiten“ liest die Fotos noch einmal.
+- **Prüfseite:** Kasten „Foto“ mit Vorschaubildern (Antippen öffnet das Foto groß), dem
+  gelesenen Text, dem Suchbegriff und der Selbsteinschätzung der KI. Darunter „Falscher
+  Suchbegriff? Mit einem anderen neu suchen“ (bei leerem Suchbegriff aufgeklappt): Es entsteht
+  ein neuer Vorschlag mit der berichtigten Eingabe, die Fotos kommen als Kopie mit, der alte
+  wandert samt allem Geladenen in den Papierkorb (`drafts.retry_with`). Das gibt es bei jedem
+  Vorschlag, auch bei getippten.
+- **Beim Speichern** kommen die Fotos wie jede Datei des Vorschlags in den Ordner des
+  Bauteils (`images/`). Das passt zu Lukas' Wunsch für später, ein Bild je Bauteil zu haben
+  (§10 „Ideen für später“, C).
+- **Zugänge:** Seite; CLI `lager draft new --foto <Datei> [--foto …]` und
+  `lager draft retry <ID> "<Suchbegriff>"`; API `POST /api/v1/drafts/photo` (Formularfeld
+  `photos`) und `POST /api/v1/drafts/{id}/retry`.
+- **Grenzen:** Lasergravur auf kleinen Gehäusen ist auf einem Handyfoto oft nicht lesbar, und
+  ein SMD-Code ist keine Bestellnummer. Am verlässlichsten ist das Etikett der Händlertüte.
+  Den Strichcode liest das Modell nicht (eigener Schritt mit einem zusätzlichen Paket). Das
+  gewählte Modell muss Bilder lesen können (die Seite „KI und Websuche“ zeigt es an). Mit
+  `capture` öffnet das Handy die Kamera, nicht die Galerie. Bisher nur mit einem
+  nachgebauten Etikett geprüft, noch nicht mit Fotos echter Bauteile.
+- **Echter Lauf am 2026-12-23** (Muse Glimmer, Wegwerf-Lager, nachgebautes Tütenetikett als
+  Bild): Die KI las alle sechs Zeilen richtig und bildete den Suchbegriff `NE555P`
+  (33 Sekunden, Sicherheit „hoch“). Danach übernahm Mouser den NE555P (Texas Instruments),
+  die Recherche lud das Datenblatt von ti.com, die KI ergänzte Kategorie, Aliase und
+  Notizen: fertig nach 2 Minuten 30 Sekunden. Ein zweiter Vorschlag mit zwei Fotos wurde
+  ebenso gelesen (35 Sekunden). Im Browser bei 375 px geprüft: Knopf, Vorschaubilder,
+  Herunterzählen, zweites Foto, Weiterleitung, Prüfseite mit Foto und gelesenem Text.
 
-Grenzen, die sich schon absehen lassen: Lasergravur auf kleinen Gehäusen (SOT-23, SMD-Codes)
-ist auf einem Handyfoto oft nicht lesbar, und ein SMD-Code ist keine Bestellnummer. Am
-verlässlichsten ist das Etikett der Händlertüte (dort steht die Bestellnummer gedruckt). Den
-Strichcode auf der Tüte liest das Modell nicht; das wäre ein eigener Schritt mit einem
-zusätzlichen Paket. Das gewählte Modell muss Bilder lesen können (Muse Glimmer und Gemma
-können es; die Seite „KI und Websuche“ zeigt es an). Dauer: ein KI-Schritt mehr, etwa 20 bis
-40 Sekunden.
+**Stand: „Gibt es schon im Lager“ und größeres Notizen-Feld (0.11.0, D37, Wunsch von Lukas vom 2026-12-23)**
 
-Offen, von Lukas zu entscheiden: (a) Knopf in der Kopfzeile, auf `/neu` oder beides;
-(b) ob das Foto beim Bauteil bleiben soll; (c) ein Foto je Vorschlag oder mehrere (Bauteil
-und Tüte); (d) ob das Verkleinern im Browser recht ist (sonst bräuchte der Server das Paket
-Pillow).
+- **Wunsch:** Beim Anlegen (von Hand oder über einen Vorschlag, auch per Foto) soll das
+  Programm sagen, wenn es das Bauteil schon gibt, damit sich Bauteile nicht doppeln.
+- **Prüfung** (`search.find_existing`, `search.existing_for`): Verglichen werden die
+  Bezeichnung, die Aliase und bei einem Vorschlag die Eingabe samt ihrer Wörter, die wie eine
+  Bestellnummer aussehen, ohne Rücksicht auf Groß/Klein, Leer- und Trennzeichen („IRLZ 44N“ =
+  „irlz44n“). Drei Arten von Treffern: gleiche Bezeichnung, trägt diesen Alias, ähnliche
+  Bezeichnung (beginnt gleich, ab fünf Zeichen: IRF540 und IRF540N).
+- **Wo es steht:** unter dem Feld „Bezeichnung“ (beim Laden und beim Tippen nachgeladen,
+  `/neu/vorhanden`), mit Link, Fach und Menge des vorhandenen Bauteils; in der Liste der
+  Vorschläge („gibt es schon: …“); als Meldung gleich nach „Vorschlag erstellen“; in
+  `lager draft show`; über `GET /api/v1/existing`.
+- **Schutz:** Gibt es das Bauteil unter derselben Bezeichnung oder als Alias, legen Seite und
+  CLI es nur mit dem Häkchen „Es ist ein anderes Bauteil: trotzdem anlegen“ bzw. `--trotzdem`
+  an. Dieselbe Bezeichnung geht auch dann nicht (sie ist der Ordnername, D11). Ähnliche
+  Bezeichnungen sind nur ein Hinweis. `POST /api/v1/parts` prüft bewusst nicht; wer die API
+  nutzt, fragt vorher `/api/v1/existing`.
+- **Notizen-Feld:** so hoch wie sein Inhalt (6 bis 30 Zeilen, gerechnet mit rund 40 Zeichen
+  je Zeile; Browser, die es können, passen die Höhe beim Tippen an). Auf der Bauteilseite
+  bleiben die Zeilenumbrüche der Notizen erhalten.
 
 ## 7. Architektur (Zielbild)
 
@@ -1028,7 +1074,8 @@ beliebigen SQLite-Browser vollständig lesen und sinnvoll bearbeiten lassen.
 | 3a | QR-Etiketten: erzeugen, auf A4 drucken, mit dem Handy lesen; Adresse als Name statt IP | ✅ Seite `/etiketten`, QR-Code auf der Bauteilseite, `lager qr url`, `lager qr make` (§6c). Von Lukas geprüft (2026-11-13): Das Handy liest den Code und öffnet das Bauteil |
 | – | Verwalten (Wünsche aus dem ersten größeren Test, 2026-11-14) | ✅ Bezeichnungen mit Leerzeichen und Kleinbuchstaben, Unterkategorien, Umbenennen, Verschieben, Bauteile und Dateien löschen (Papierkorb), Hochladen gleich nach der Auswahl mit Fortschritt, Ordner-Auswahlfenster für den Lager-Ordner (§6b, §7) |
 | – | Rückmeldung zu 0.6.0 (2026-11-26) | ✅ Bauteilseite mit drei eigenen Knöpfen (Bearbeiten, Umbenennen, Löschen) und eigenen Seiten, Papierkorb als Seite mit Wiederherstellen, `config.yaml` nur noch lokal mit Vorlage `config.example.yaml` (0.7.0) |
-| A | Automatisch ergänzen: Vorschlag aus Mouser, KiCad-Bibliothek und lokaler KI-Recherche, Prüfseite, Foto als Eingabe (§6d) | in Arbeit: Schritt 0 Modelle getestet (2026-11-27); Schritt 1 Grundgerüst „Vorschlag“ ✅ (0.8.0); Schritt 2 Mouser ✅ (0.10.0, mit echtem Schlüssel geprüft; DigiKey später); Schritt 3 Hinweise der KI mit Modellauswahl ✅ (0.9.0); Schritt 5 Recherche über SearXNG ✅ (0.9.0–0.9.2, SearXNG in Betrieb); KI füllt vor ✅ (0.9.2); als Nächstes Schritt 6 Foto als Eingabe (Wunsch von Lukas, 2026-12-23) |
+| A | Automatisch ergänzen: Vorschlag aus Mouser, KiCad-Bibliothek und lokaler KI-Recherche, Prüfseite, Foto als Eingabe (§6d) | in Arbeit: Schritt 0 Modelle getestet (2026-11-27); Schritt 1 Grundgerüst „Vorschlag“ ✅ (0.8.0); Schritt 2 Mouser ✅ (0.10.0, mit echtem Schlüssel geprüft; DigiKey später); Schritt 3 Hinweise der KI mit Modellauswahl ✅ (0.9.0); Schritt 5 Recherche über SearXNG ✅ (0.9.0–0.9.2, SearXNG in Betrieb); KI füllt vor ✅ (0.9.2); Schritt 6 Foto als Eingabe ✅ (0.11.0, mit echtem Modell und nachgebautem Etikett geprüft); offen: Schritt 4 KiCad/3D, Schritt 7 MCP |
+| – | Wünsche vom 2026-12-23 | ✅ Hinweis „gibt es schon im Lager“ beim Anlegen und bei Vorschlägen, größeres Notizen-Feld (0.11.0, D37) |
 | 3b | HTTPS mit Kamera-Scanner in der Seite und Startbildschirm (PWA) | offen |
 | 4 | MCP-Server für die Datenpflege durch lokale Agenten | geht in Schritt 7 von §6d auf |
 | 5 | Mengen ein- und ausbuchen mit Verlauf (`movements`) | offen |
@@ -1039,8 +1086,8 @@ Vorher standen Mengenbuchungen und MCP vor der Handy-Nutzung.
 
 ### Ideen für später (noch nicht eingeplant)
 
-Zwei Wünsche von Lukas vom 2026-11-12, mit einer ersten Einschätzung. A ist inzwischen
-eingeplant (§6d); über B ist noch nicht entschieden.
+Zwei Wünsche von Lukas vom 2026-11-12, mit einer ersten Einschätzung, und einer vom
+2026-12-23. A ist inzwischen eingeplant (§6d); über B und C ist noch nicht entschieden.
 
 **A. Bauteil automatisch ergänzen lassen.** Seit 2026-11-26 eingeplant, siehe §6d und D25.
 Die erste Einschätzung (Stufen A1 bis A3) ist dort aufgegangen: A1 entspricht der Mouser-Stufe,
@@ -1062,6 +1109,14 @@ Symbole erscheinen direkt in KiCad.
 - Offene Punkte: gleiche Dateinamen in mehreren Bauteilen (z. B. `TO-220.kicad_mod`),
   Zusammenführen mehrerer Symboldateien, getestete KiCad-Version.
 - Empfehlung: B1 ist ein guter, abgeschlossener Schritt; B3 erst, wenn B1 läuft.
+
+**C. Ein Bild je Bauteil** (Lukas, 2026-12-23: „später“, noch kein Auftrag). Er möchte auf
+einen Blick erkennen, was ein Bauteil ungefähr ist. Erste Einschätzung: Die Fotos aus
+„Foto als Eingabe“ liegen schon im Ordner `images/` des Bauteils. Fehlt noch: ein Bild als
+„das Bauteilbild“ festlegen (das erste in `images/` oder ein Eintrag in `part.yaml`), ein
+kleines Vorschaubild in der Trefferliste und oben auf der Bauteilseite, und ein Weg, bei
+vorhandenen Bauteilen ein Foto aufzunehmen. Offen: Woher kommt das Bild bei Teilen ohne
+eigenes Foto (Bild vom Händler nur mit dessen Erlaubnis)?
 
 ## 11. Entscheidungsprotokoll
 
@@ -1103,3 +1158,5 @@ Symbole erscheinen direkt in KiCad.
 | D33 | 2026-11-29 | SearXNG läuft mit Docker auf Lukas' PC (nur 127.0.0.1:8888, Schlüssel lokal in `.env`); Einrichtung von WSL und Docker Desktop macht Lukas selbst. PDF-Leser `pypdf`: die Recherche liest das Datenblatt zuerst. Entscheidung von Lukas |
 | D34 | 2026-11-29 | Die KI füllt Bezeichnung, Kategorie, Unterkategorie, Beschreibung, Hersteller und Aliase vor (Herkunft „Vorschlag der KI“, ohne Beleg, Warnfarbe); belegte Werte und Schnittstellen haben Vorrang. Notizen frei formuliert (technische Daten, Funktionsweise) mit Vermerk „KI-Zusammenfassung, ohne Gewähr“: einzige Ausnahme von „Nichts erfinden“. Festlegung von Lukas |
 | D35 | 2026-12-23 | Mouser als Stufe zwischen den Suchbegriffen der KI und der Recherche (Auftrag von Lukas). Übernommen wird von selbst nur ein Teil, dessen Bestellnummer genau der Eingabe entspricht; ein Suchbegriff der KI oder die Stichwortsuche ergeben nur eine Auswahlliste, aus der Lukas einen Treffer übernimmt (gefiltert auf Treffer, in denen ein Suchbegriff als Ganzes vorkommt). Module und Standardbauteile werden nur genau gesucht. Die Recherche füllt danach nur die Lücken. Fehler bei Mouser halten einen Vorschlag nicht auf. Ohne Bilder, Preise und Bestand. Abweichung von der Folgerung vom 2026-12-04 (KI-Suchbegriff wählt vor): Vorschlag von Claude, Lukas kann sie umstellen lassen (s. §6d „Stand: Mouser“) |
+| D36 | 2026-12-23 | Foto als Eingabe (Auftrag von Lukas): Knopf „Foto“ auf „Neues Bauteil“ neben „Vorschlag erstellen“; die Kamera-App des Handys nimmt auf, die Seite verkleinert und sendet. Der Vorschlag entsteht fünf Sekunden nach dem Foto von selbst; „Weiteres Foto“ nimmt bis zu vier auf (Verbindung der beiden Wünsche „von selbst“ und „mehr als ein Foto“: Vorschlag von Claude). Erste Stufe `photo.py`: Die KI liest die Beschriftung und bildet den Suchbegriff, Herkunft `photo` („aus dem Foto gelesen“, ohne Beleg). Ohne lesbare Bezeichnung endet das Vorbereiten dort. „Mit anderem Suchbegriff neu suchen“ legt einen neuen Vorschlag an und schiebt den alten in den Papierkorb. Die Fotos kommen beim Speichern zum Bauteil (s. §6d „Stand: Foto als Eingabe“) |
+| D37 | 2026-12-23 | Doppelte Bauteile vermeiden (Wunsch von Lukas): Beim Anlegen und bei Vorschlägen zeigt das Programm Bauteile, die es unter derselben Bezeichnung oder einem Alias schon gibt (Schreibweise egal), dazu ähnliche als Hinweis. Seite und CLI legen bei einem sicheren Treffer nur mit ausdrücklichem „trotzdem“ an. Notizen-Feld so hoch wie sein Inhalt (s. §6d) |

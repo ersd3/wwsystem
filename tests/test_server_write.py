@@ -200,7 +200,8 @@ def test_neues_bauteil_mit_neuer_kategorie(client):
 @pytest.mark.parametrize(
     "data, expected",
     [
-        ({"bezeichnung": "irlz44n", "kategorie": "widerstaende"}, "existiert bereits"),
+        ({"bezeichnung": "irlz44n", "kategorie": "widerstaende"}, "Das Bauteil gibt es schon im Lager"),
+        ({"bezeichnung": "irlz44n", "kategorie": "widerstaende", "trotzdem": "1"}, "existiert bereits"),
         ({"bezeichnung": "NEU1"}, "Kategorie wählen"),
         ({"bezeichnung": "NEU1", "kategorie": "gibtsnicht"}, "Kategorie existiert nicht"),
         ({"bezeichnung": "NEU1", "kategorie": "../fremd"}, "Kategorie existiert nicht"),

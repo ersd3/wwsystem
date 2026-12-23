@@ -214,6 +214,11 @@ def _question(doc: dict, cats: list[dict], sheet: str) -> str:
     ai = doc.get("ai") if isinstance(doc.get("ai"), dict) else {}
     fields = doc.get("fields") if isinstance(doc.get("fields"), dict) else {}
     lines = [f"Eingabe: {doc.get('input')}"]
+    photo = doc.get("photo") if isinstance(doc.get("photo"), dict) else {}
+    if photo.get("read"):
+        lines.append("Auf dem Foto des Bauteils gelesen: " + " | ".join(photo["read"]))
+    if photo.get("seen"):
+        lines.append(f"Auf dem Foto zu sehen: {photo['seen']}")
     if ai.get("search_terms"):
         lines.append(f"Suchbegriffe: {', '.join(ai['search_terms'])}")
     if ai.get("kind"):
@@ -261,7 +266,8 @@ def fill(doc: dict, answer: dict, cats: list[dict]) -> list[str]:
     def put(field: str, value, replace_input: bool = False) -> None:
         current = fields.get(field)
         has_value = bool(_value(current))
-        if not value or (has_value and not (replace_input and _kind(current) == "input")):
+        # Die Bezeichnung aus der Eingabe (getippt oder vom Foto gelesen) darf die KI ersetzen.
+        if not value or (has_value and not (replace_input and _kind(current) in ("input", "photo"))):
             return
         fields[field] = {"value": value, "source": {"kind": "ai"}}
         filled.append(field)

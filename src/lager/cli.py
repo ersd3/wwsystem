@@ -114,6 +114,39 @@ def _fail(message: str) -> None:
     raise typer.Exit(1)
 
 
+def _existing(root: Path, designation: str, aliases=(), text: str = "") -> list[dict]:
+    """Bauteile, die es dazu schon gibt (search.existing_for); ohne Index eine leere Liste.
+
+    Ein fehlender Index wird hier nicht angelegt (die CLI legt ihn nur auf Wunsch an).
+    """
+    if not dbmod.db_path(root).exists():
+        return []
+    try:
+        indexer.ensure_index(root, load_config())
+        conn = dbmod.connect(root, create=False)
+    except (dbmod.IndexDbError, sqlite3.Error, OSError):
+        return []
+    try:
+        return searchmod.existing_for(conn, designation, aliases, text)
+    finally:
+        conn.close()
+
+
+def _refuse_duplicate(root: Path, designation: str, aliases, anyway: bool, hints: bool = True) -> None:
+    """Bricht ab, wenn es das Bauteil schon gibt (außer mit --trotzdem); Ähnliche nur als Hinweis."""
+    found = _existing(root, designation, aliases)
+    for item in found:
+        if hints and item["match"] == "similar":
+            typer.echo(f"Hinweis: ähnlich im Lager: {searchmod.describe_existing(item)}", err=True)
+    known = searchmod.duplicates(found)
+    if known and not anyway:
+        listed = "; ".join(searchmod.describe_existing(item) for item in known)
+        _fail(
+            f"Das Bauteil gibt es schon im Lager: {listed}. Nichts wurde angelegt. "
+            "Ist es ein anderes Bauteil: noch einmal mit --trotzdem."
+        )
+
+
 def _refresh_index(root: Path) -> None:
     """Hält einen vorhandenen Index nach einer Änderung über die CLI aktuell.
 
@@ -329,10 +362,16 @@ def part_new(
     location: str = typer.Option("", "--location", "-l", help="Lagerfach"),
     tags: str = typer.Option("", "--tags", help="Kommagetrennt, z. B. 'mosfet,55v'"),
     aliases: str = typer.Option("", "--aliases", help="Kommagetrennt"),
+    anyway: bool = typer.Option(
+        False, "--trotzdem", help="auch anlegen, wenn es das Bauteil unter einem Alias schon gibt"
+    ),
     as_json: bool = typer.Option(False, "--json"),
 ) -> None:
-    """Legt ein neues Bauteil an (Ordner + part.yaml)."""
+    """Legt ein neues Bauteil an (Ordner + part.yaml). Gibt es das Bauteil schon, wird nichts angelegt."""
     root = _require_root()
+    _refuse_duplicate(
+        root, bezeichnung, [a.strip() for a in aliases.split(",") if a.strip()], anyway, not as_json
+    )
     data = {
         "name": name,
         "manufacturer": manufacturer,
@@ -820,7 +859,7 @@ def _load_draft(root: Path, draft_id: str) -> draftmod.Draft:
 def _echo_draft(draft: draftmod.Draft) -> None:
     """Ein Vorschlag als Text: jeder Wert mit seiner Herkunft, leere Werte ausgelassen."""
     typer.echo(
-        f"Vorschlag {draft.id} (Eingabe: „{draft.input}“, erstellt am "
+        f"Vorschlag {draft.id} (Eingabe: „{draft.title}“, erstellt am "
         f"{trashmod.local_time(draft.created)})"
     )
     typer.echo(f"  Stand: {draftmod.STATUS_LABELS[draft.status]}")
@@ -840,6 +879,18 @@ def _echo_draft(draft: draftmod.Draft) -> None:
         source = draftmod.describe_source(item.source)
         origin = f"  [{source['text']}]" if source else ""
         typer.echo(f"  Datei: {item.path} ({item.size} B){origin}")
+    for item in _existing(draft.folder.parent.parent, draft.value("part"), draft.value("aliases"), draft.input):
+        label = "Ähnlich im Lager" if item["match"] == "similar" else "Gibt es schon im Lager"
+        typer.echo(f"  {label}: {searchmod.describe_existing(item)}")
+    ph = draft.photo
+    if ph is not None:
+        typer.echo(f"  Fotos: {', '.join(ph['files'])}")
+        if ph["note"]:
+            typer.echo(f"    {ph['note']}")
+        if ph["read"]:
+            typer.echo(f"    Von der KI gelesen (ohne Beleg): {' | '.join(ph['read'])}")
+        if ph["term"]:
+            typer.echo(f"    Suchbegriff daraus: {ph['term']}")
     ms = draft.mouser
     if ms is not None and (ms["candidates"] or ms["note"]):
         states = {
@@ -879,17 +930,30 @@ def _echo_draft(draft: draftmod.Draft) -> None:
 @draft_app.command("new")
 def draft_new(
     eingabe: str = typer.Argument(
-        ..., help='Name, Bestellnummer oder Suchbegriff, z. B. "irlz44 mosfet to220"'
+        "", help='Name, Bestellnummer oder Suchbegriff, z. B. "irlz44 mosfet to220"'
+    ),
+    fotos: List[Path] = typer.Option(
+        [], "--foto", help="Foto des Bauteils oder seines Etiketts statt einer Eingabe (mehrfach möglich)"
     ),
     as_json: bool = typer.Option(False, "--json"),
 ) -> None:
     """Legt einen Vorschlag an und bereitet ihn gleich vor. Gespeichert wird erst mit `lager draft save`.
 
+    Statt einer Eingabe gehen Fotos (--foto): Die KI liest daraus den Suchbegriff.
     Anders als auf der Seite (dort im Hintergrund) wartet die CLI, bis er fertig ist.
     """
     root = _require_root()
+    if fotos and eingabe.strip():
+        _fail("Bitte entweder eine Eingabe oder Fotos angeben, nicht beides.")
     try:
-        draft = draftmod.create(root, eingabe)
+        if fotos:
+            try:
+                photos = [(path.name, path.read_bytes()) for path in fotos]
+            except OSError as e:
+                _fail(f"Das Foto lässt sich nicht lesen: {e}")
+            draft = draftmod.create_from_photos(root, photos)
+        else:
+            draft = draftmod.create(root, eingabe)
         draftmod.process(root, draft.id, load_config())  # False: ein laufender Server war schneller
         draft = draftmod.load(root, draft.id)
     except ValueError as e:
@@ -921,7 +985,7 @@ def draft_list(as_json: bool = typer.Option(False, "--json")) -> None:
         return
     for draft in found:
         typer.echo(
-            f"{draft.id}  {draft.input}  ({draftmod.STATUS_LABELS[draft.status]}, "
+            f"{draft.id}  {draft.title}  ({draftmod.STATUS_LABELS[draft.status]}, "
             f"erstellt am {trashmod.local_time(draft.created)})"
         )
     typer.echo("Ansehen: lager draft show <ID>")
@@ -973,6 +1037,9 @@ def draft_save(
     tags: Optional[str] = typer.Option(None, "--tags", help="Kommagetrennt"),
     aliases: Optional[str] = typer.Option(None, "--aliases", help="Kommagetrennt"),
     notes: Optional[str] = typer.Option(None, "--notes", help="Notizen"),
+    anyway: bool = typer.Option(
+        False, "--trotzdem", help="auch anlegen, wenn es das Bauteil unter einem Alias schon gibt"
+    ),
     as_json: bool = typer.Option(False, "--json"),
 ) -> None:
     """Legt aus einem Vorschlag das Bauteil an. Nicht angegebene Werte kommen aus dem Vorschlag."""
@@ -999,6 +1066,7 @@ def draft_save(
         "aliases": chosen_list(aliases, "aliases"),
         "notes": chosen(notes, "notes"),
     }
+    _refuse_duplicate(root, chosen(part, "part"), data["aliases"], anyway, not as_json)
     try:
         part_dir, errors = draftmod.save(
             root, entwurf, category, chosen(part, "part"), data,
@@ -1010,6 +1078,26 @@ def draft_save(
     for error in errors:
         typer.echo(f"Warnung: nicht übernommen: {error}", err=True)
     _print({"teil": str(part_dir), "fehler": errors}, as_json)
+
+
+@draft_app.command("retry")
+def draft_retry(
+    entwurf: str = typer.Argument(..., help="ID aus `lager draft list`"),
+    eingabe: str = typer.Argument(..., help="der berichtigte Suchbegriff"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Sucht mit einem anderen Suchbegriff neu: neuer Vorschlag (Fotos kommen mit), der alte in den Papierkorb."""
+    root = _require_root()
+    try:
+        draft = draftmod.retry_with(root, entwurf, eingabe)
+        draftmod.process(root, draft.id, load_config())
+        draft = draftmod.load(root, draft.id)
+    except ValueError as e:
+        _fail(str(e))
+    if as_json:
+        _print(draft.as_dict(root), True)
+    else:
+        _echo_draft(draft)
 
 
 @draft_app.command("pick")

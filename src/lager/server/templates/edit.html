@@ -39,7 +39,7 @@
              placeholder="weitere Bezeichnungen, mit Komma getrennt" autocomplete="off" autocapitalize="off">
 
       <label for="notizen">Notizen</label>
-      <textarea id="notizen" name="notizen" rows="3">{{ form.notizen }}</textarea>
+      <textarea id="notizen" name="notizen" rows="{{ notes_rows(form.notizen) }}">{{ form.notizen }}</textarea>
 
       <div class="buttons">
         <button type="submit">Speichern</button>

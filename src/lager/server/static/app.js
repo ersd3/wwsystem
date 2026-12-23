@@ -80,6 +80,42 @@ document.documentElement.classList.add('js');
   });
 })();
 
+// Gibt es das Bauteil schon? Beim Tippen der Bezeichnung (oder der Aliase) den Hinweis
+// darunter nachladen: <div id="vorhanden" data-check="/neu/vorhanden">.
+(function () {
+  var box = document.getElementById('vorhanden');
+  var name = document.getElementById('bezeichnung');
+  var aliases = document.getElementById('aliase');
+  if (!box || !name || !window.fetch) return;
+
+  var timer = null;
+  var latest = 0;
+
+  function check() {
+    clearTimeout(timer);
+    timer = setTimeout(function () {
+      var params = new URLSearchParams();
+      params.set('bezeichnung', name.value);
+      if (aliases) params.set('aliase', aliases.value);
+      if (box.getAttribute('data-eingabe')) params.set('eingabe', box.getAttribute('data-eingabe'));
+      var mine = ++latest;
+      fetch(box.getAttribute('data-check') + '?' + params.toString())
+        .then(function (response) {
+          return response.ok ? response.text() : Promise.reject(response.status);
+        })
+        .then(function (html) {
+          if (mine === latest) box.innerHTML = html;
+        })
+        .catch(function () {
+          // Der Hinweis bleibt, wie er ist; beim Anlegen prüft der Server noch einmal.
+        });
+    }, 300);
+  }
+
+  name.addEventListener('input', check);
+  if (aliases) aliases.addEventListener('input', check);
+})();
+
 // Unterkategorie: nur die der gewählten Kategorie zur Auswahl stellen.
 // Der Server liefert alle als <option data-kategorie="..." data-kurz="...">.
 (function () {
@@ -192,6 +228,172 @@ document.addEventListener('submit', function (event) {
     var input = event.target;
     if (!input || input.type !== 'file' || !input.form) return;
     if (input.form.hasAttribute('data-auto-upload')) upload(input.form, input);
+  });
+})();
+
+// Fotos als Eingabe (Seite „Neues Bauteil“): Der Knopf „Foto“ öffnet am Handy die Kamera.
+// Nach dem Foto zählt die Seite ein paar Sekunden herunter und erstellt dann den Vorschlag;
+// „Weiteres Foto“ hält das an und nimmt noch eines dazu. Vor dem Senden werden die Fotos
+// verkleinert: Das geht schneller und entfernt die Angaben in der Bilddatei (Ort, Gerät).
+(function () {
+  var form = document.getElementById('foto-form');
+  if (!form || !window.FormData || !window.XMLHttpRequest || !window.URL) return;
+
+  var input = form.querySelector('input[type="file"]');
+  var tray = form.querySelector('.photo-tray');
+  var thumbs = form.querySelector('.photo-thumbs');
+  var text = form.querySelector('.photo-text');
+  var more = form.querySelector('[data-photo-more]');
+  var send = form.querySelector('[data-photo-send]');
+  var cancel = form.querySelector('[data-photo-cancel]');
+  var MAX = parseInt(form.getAttribute('data-max'), 10) || 4;
+  var WAIT = 5; // Sekunden bis zum Erstellen
+  var EDGE = 1600; // längste Kante nach dem Verkleinern, in Pixeln
+
+  var photos = [];
+  var urls = [];
+  var timer = null;
+  var left = 0;
+  var busy = false;
+  var problem = '';
+
+  function stop() {
+    clearInterval(timer);
+    timer = null;
+  }
+
+  function count() {
+    return photos.length === 1 ? '1 Foto' : photos.length + ' Fotos';
+  }
+
+  function show() {
+    tray.hidden = photos.length === 0 && !problem;
+    more.disabled = busy || photos.length >= MAX;
+    send.disabled = busy || photos.length === 0;
+    cancel.disabled = busy;
+    if (busy) return;
+    if (problem) text.textContent = problem;
+    else if (timer) text.textContent = count() + ' · Der Vorschlag wird in ' + left + ' s erstellt.';
+    else text.textContent = count() + ' · bereit.';
+  }
+
+  function draw() {
+    urls.forEach(function (url) { URL.revokeObjectURL(url); });
+    urls = [];
+    thumbs.innerHTML = '';
+    photos.forEach(function (file, index) {
+      var image = new Image();
+      var url = URL.createObjectURL(file);
+      urls.push(url);
+      image.alt = 'Foto ' + (index + 1);
+      image.src = url;
+      thumbs.appendChild(image);
+    });
+  }
+
+  function countdown() {
+    stop();
+    left = WAIT;
+    timer = setInterval(function () {
+      left -= 1;
+      if (left <= 0) submit();
+      else show();
+    }, 1000);
+    show();
+  }
+
+  // Verkleinert ein Foto auf EDGE Pixel und speichert es als JPEG neu. Geht das nicht
+  // (alter Browser, unbekanntes Format), wird das Original geschickt.
+  function shrink(file) {
+    if (!window.createImageBitmap) return Promise.resolve(file);
+    return createImageBitmap(file)
+      .then(function (bitmap) {
+        var scale = Math.min(1, EDGE / Math.max(bitmap.width, bitmap.height));
+        if (scale === 1 && file.type !== 'image/jpeg') return file; // z. B. ein Screenshot
+        var canvas = document.createElement('canvas');
+        canvas.width = Math.round(bitmap.width * scale);
+        canvas.height = Math.round(bitmap.height * scale);
+        canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        return new Promise(function (resolve) {
+          canvas.toBlob(function (blob) { resolve(blob || file); }, 'image/jpeg', 0.85);
+        });
+      })
+      .catch(function () { return file; });
+  }
+
+  function failed(message) {
+    busy = false;
+    problem = message;
+    show();
+  }
+
+  function submit() {
+    if (busy || !photos.length) return;
+    stop();
+    busy = true;
+    problem = '';
+    show();
+    text.textContent = count() + ' · wird vorbereitet …';
+    Promise.all(photos.map(shrink)).then(function (blobs) {
+      var data = new FormData();
+      blobs.forEach(function (blob, index) {
+        var ext = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
+        data.append('fotos', blob, 'foto-' + (index + 1) + '.' + ext);
+      });
+      var request = new XMLHttpRequest();
+      request.upload.addEventListener('progress', function (event) {
+        if (!event.lengthComputable) return;
+        var percent = Math.floor((event.loaded / event.total) * 100);
+        text.textContent = count() + ' · wird gesendet, ' + percent + ' %';
+      });
+      request.addEventListener('load', function () {
+        // Erfolg: Der Server leitet auf „Neues Bauteil“ mit der Meldung zum Vorschlag weiter.
+        var landed = (request.responseURL || '').split('?')[0];
+        if (request.status === 200 && landed && landed !== form.action.split('?')[0]) {
+          window.location.assign(request.responseURL);
+          return;
+        }
+        var page = request.response;
+        var notice = page && page.querySelector ? page.querySelector('.notice[role="alert"]') : null;
+        if (notice) failed(notice.textContent.trim());
+        else if (request.status === 403) failed('Der Schreibschutz ist aktiv. Bitte zuerst anmelden.');
+        else failed('Das Senden ist fehlgeschlagen (Fehler ' + request.status + ').');
+      });
+      request.addEventListener('error', function () {
+        failed('Das Senden ist fehlgeschlagen. Verbindung zum Server prüfen und noch einmal versuchen.');
+      });
+      request.open('POST', form.action);
+      request.responseType = 'document';
+      request.send(data);
+    });
+  }
+
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest ? event.target.closest('[data-photo-pick]') : null;
+    if (button) input.click();
+  });
+  input.addEventListener('change', function () {
+    var added = Array.prototype.slice.call(input.files || []);
+    input.value = ''; // dasselbe Feld nimmt das nächste Foto auf
+    if (!added.length) return;
+    problem = photos.length + added.length > MAX ? 'Höchstens ' + MAX + ' Fotos je Vorschlag.' : '';
+    photos = photos.concat(added).slice(0, MAX);
+    draw();
+    if (problem) { stop(); show(); } else countdown();
+  });
+  more.addEventListener('click', function () {
+    stop();
+    problem = '';
+    show();
+    input.click();
+  });
+  send.addEventListener('click', submit);
+  cancel.addEventListener('click', function () {
+    stop();
+    photos = [];
+    problem = '';
+    draw();
+    show();
   });
 })();
 
