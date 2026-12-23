@@ -1,0 +1,625 @@
+"""Tests für Mouser als Datenquelle (mouser.py): Suche, Stufe im Vorschlag, Auswahlliste,
+Seite, API und CLI. Mouser, die KI und das Netz sind Attrappen (conftest.py)."""
+import json
+import urllib.error
+
+import pytest
+import yaml
+from fastapi.testclient import TestClient
+from typer.testing import CliRunner
+
+from lager import cli, drafts, llm, mouser, research, websearch
+from lager.server.app import create_app
+
+KEY = "test-schluessel"
+CFG = {"mouser": {"api_key": KEY}}
+SHEET = "http://93.184.216.34/ds/irlz44npbf.pdf"  # öffentliche Adresse als Zahl
+
+
+def part(number, maker="Infineon Technologies", description="MOSFETs 55V 47A", **extra):
+    """Ein Teil, wie Mouser es liefert (nur die Angaben, die das Lager liest)."""
+    raw = {
+        "ManufacturerPartNumber": number,
+        "MouserPartNumber": f"942-{number}",
+        "Manufacturer": maker,
+        "Description": description,
+        "Category": "MOSFETs",
+        "ProductDetailUrl": f"https://www.mouser.de/ProductDetail/{number}",
+        "DataSheetUrl": "",
+        "PriceBreaks": [{"Quantity": 1, "Price": "1,23 €"}],  # wird nicht gelesen
+    }
+    raw.update(extra)
+    return raw
+
+
+IRLZ44NPBF = part("IRLZ44NPBF", DataSheetUrl=SHEET)
+IRLZ44PBF = part("IRLZ44PBF", "Vishay", "MOSFETs N-Chan 60V 50 Amp")
+RELAIS = part("G5V-2", "Omron", "Signalrelais")
+
+
+@pytest.fixture()
+def shop(monkeypatch):
+    """Mouser-Attrappe. `shop.exact` und `shop.keyword` sind die Antworten je Suchbegriff
+    (klein geschrieben); `shop.calls` merkt sich die Anfragen."""
+
+    class Shop:
+        exact: dict = {}
+        keyword: dict = {}
+        calls: list = []
+        error = None
+
+    state = Shop()
+    state.exact, state.keyword, state.calls = {}, {}, []
+
+    def post(path, body, key, timeout):
+        assert key == KEY
+        if state.error is not None:
+            raise state.error
+        if path == "partnumber":
+            term = body["SearchByPartRequest"]["mouserPartNumber"]
+            assert body["SearchByPartRequest"]["partSearchOptions"] == "Exact"
+            found = state.exact.get(term.lower(), [])
+            total = len(found)
+        else:
+            term = body["SearchByKeywordRequest"]["keyword"]
+            total, found = state.keyword.get(term.lower(), (0, []))
+        state.calls.append((path, term))
+        return {"Errors": [], "SearchResults": {"NumberOfResult": total, "Parts": found}}
+
+    monkeypatch.setattr(mouser, "_post", post)
+    monkeypatch.setattr(
+        websearch, "fetch", lambda url: websearch.Page(url, "pdf", "", "", b"%PDF-1.4 mouser")
+    )
+    return state
+
+
+def prepared(root, text, cfg=CFG):
+    draft = drafts.create(root, text)
+    assert drafts.process(root, draft.id, cfg)
+    return drafts.load(root, draft.id)
+
+
+# ------------------------------------------------------------------ Suche
+
+
+def test_schluessel_aus_config():
+    assert mouser.api_key(CFG) == KEY and mouser.configured(CFG)
+    for cfg in (None, {}, {"mouser": None}, {"mouser": "x"}, {"mouser": {"api_key": "  "}}):
+        assert mouser.api_key(cfg) == "" and not mouser.configured(cfg)
+
+
+def test_genaue_suche_nimmt_nur_die_genaue_nummer(shop):
+    shop.exact["irlz44npbf"] = [IRLZ44NPBF, part("IRLZ44NPBF-X")]
+    (found,) = mouser.search_exact(KEY, "irlz44npbf")
+    assert found == {
+        "number": "IRLZ44NPBF",
+        "mouser_number": "942-IRLZ44NPBF",
+        "manufacturer": "Infineon Technologies",
+        "description": "MOSFETs 55V 47A",
+        "category": "MOSFETs",
+        "url": "https://www.mouser.de/ProductDetail/IRLZ44NPBF",
+        "datasheet_url": SHEET,
+        "exact": True,
+    }
+    # Auch die Mouser-Nummer zählt als genaue Bestellnummer.
+    shop.exact["942-irlz44npbf"] = [IRLZ44NPBF]
+    assert len(mouser.search_exact(KEY, "942-IRLZ44NPBF")) == 1
+
+
+def test_stichwortsuche(shop):
+    shop.keyword["irlz44"] = (83, [IRLZ44NPBF, {"ManufacturerPartNumber": ""}, "kaputt",
+                                   part("X1", ProductDetailUrl="javascript:alert(1)")])
+    total, found = mouser.search_keyword(KEY, "irlz44")
+    assert total == 83
+    assert [p["number"] for p in found] == ["IRLZ44NPBF", "X1"]
+    assert found[1]["url"] == "" and found[0]["exact"] is False
+
+
+@pytest.mark.parametrize(
+    "error, expected",
+    [
+        (urllib.error.HTTPError("u", 403, "Forbidden", {}, None), "lehnt den Schlüssel ab"),
+        (urllib.error.HTTPError("u", 429, "Too Many", {}, None), "zu viele Anfragen"),
+        (urllib.error.HTTPError("u", 500, "Fehler", {}, None), "HTTP 500"),
+        (urllib.error.URLError(ConnectionResetError("getrennt")), "nicht erreichbar"),
+    ],
+)
+def test_fehler_verstaendlich_und_ohne_schluessel(shop, error, expected):
+    shop.error = error
+    with pytest.raises(mouser.MouserError) as caught:
+        mouser.search_exact(KEY, "NE555P")
+    assert expected in str(caught.value)
+    assert KEY not in str(caught.value) and "apiKey" not in str(caught.value)
+
+
+def test_fehlermeldung_von_mouser(monkeypatch):
+    answer = {"Errors": [{"Message": "Invalid unique identifier."}], "SearchResults": None}
+    monkeypatch.setattr(mouser, "_post", lambda path, body, key, timeout: answer)
+    with pytest.raises(mouser.MouserError, match="Mouser meldet: Invalid unique identifier."):
+        mouser.search_keyword(KEY, "x")
+
+
+def test_abgebrochene_verbindung_wird_einmal_wiederholt(monkeypatch):
+    attempts = []
+
+    def post(path, body, key, timeout):
+        attempts.append(path)
+        if len(attempts) == 1:
+            raise ConnectionResetError("getrennt")
+        return {"Errors": [], "SearchResults": {"NumberOfResult": 1, "Parts": [IRLZ44NPBF]}}
+
+    monkeypatch.setattr(mouser, "_post", post)
+    assert len(mouser.search_exact(KEY, "IRLZ44NPBF")) == 1
+    assert len(attempts) == 2
+
+
+def test_eigene_suchbegriffe():
+    assert mouser.own_terms("  NE555P   dip8 ") == ["NE555P dip8", "NE555P", "dip8"]
+    assert mouser.own_terms("pico h") == ["pico h"]
+    assert mouser.own_terms("IRLZ44NPBF") == ["IRLZ44NPBF"]
+    assert mouser.own_terms("") == []
+
+
+# ------------------------------------------------------------------ Stufe
+
+
+def test_ohne_schluessel_wird_mouser_uebersprungen(lager_voll):
+    ready = prepared(lager_voll, "IRLZ44NPBF", {})
+    assert ready.status == "ready"
+    assert ready.mouser["note"] == mouser.NOT_CONFIGURED and ready.mouser["match"] == ""
+    assert ready.source("part") == {"kind": "input"}
+
+
+def test_genauer_treffer_wird_uebernommen(lager_voll, shop):
+    shop.exact["irlz44npbf"] = [IRLZ44NPBF]
+    ready = prepared(lager_voll, "irlz44npbf")
+
+    source = {"kind": "api", "name": "Mouser", "url": "https://www.mouser.de/ProductDetail/IRLZ44NPBF"}
+    assert (ready.value("part"), ready.source("part")) == ("IRLZ44NPBF", source)
+    assert (ready.value("manufacturer"), ready.source("manufacturer")) == ("Infineon Technologies", source)
+    assert (ready.value("name"), ready.source("name")) == ("MOSFETs 55V 47A", source)
+    assert ready.value("aliases") == []  # nur anders geschrieben, kein eigener Alias
+    assert drafts.describe_source(ready.source("part"))["text"] == "von Mouser"
+
+    ms = ready.mouser
+    assert (ms["match"], ms["selected"], ms["terms"]) == ("exact", "942-IRLZ44NPBF", ["irlz44npbf"])
+    assert [c["number"] for c in ms["candidates"]] == ["IRLZ44NPBF"]
+    # Das Datenblatt liegt im Vorschlag, mit Herkunft.
+    (sheet,) = ready.files
+    assert sheet.path == "irlz44npbf.pdf"
+    assert sheet.source == {"kind": "api", "name": "Mouser", "url": SHEET}
+    assert ms["datasheet"] == {"url": SHEET, "file": "irlz44npbf.pdf"}
+    assert (ready.folder / "irlz44npbf.pdf").read_bytes() == b"%PDF-1.4 mouser"
+    # Die Stichwortsuche läuft trotzdem: für ähnliche Treffer zum Umentscheiden.
+    assert shop.calls == [("partnumber", "irlz44npbf"), ("keyword", "irlz44npbf")]
+    assert any("Mouser: genaue Suche nach irlz44npbf" in e["text"] for e in ready.log)
+
+
+def test_genauer_treffer_mit_aehnlichen_zum_umentscheiden(lager_voll, shop):
+    """Echter Fall: „irlz44“ ist bei Mouser genau ein (altes) Teil von Vishay."""
+    vishay = part("IRLZ44", "Vishay / Siliconix", "MOSFETs RECOMMENDED ALT")
+    shop.exact["irlz44"] = [vishay]
+    shop.keyword["irlz44"] = (8, [IRLZ44NPBF, vishay, RELAIS])
+    ready = prepared(lager_voll, "irlz44")
+    ms = ready.mouser
+    assert (ms["match"], ms["selected"]) == ("exact", "942-IRLZ44")
+    assert [c["number"] for c in ms["candidates"]] == ["IRLZ44", "IRLZ44NPBF"]
+    assert ready.value("manufacturer") == "Vishay / Siliconix"
+
+    other = drafts.choose_candidate(lager_voll, ready.id, "942-IRLZ44NPBF")
+    assert (other.value("part"), other.value("manufacturer")) == ("IRLZ44NPBF", "Infineon Technologies")
+    assert other.value("aliases") == ["IRLZ44"]
+
+
+def test_stichwortsuche_scheitert_nach_genauem_treffer(lager_voll, shop, monkeypatch):
+    shop.exact["ne555p"] = [part("NE555P", "Texas Instruments", "Zeitgeber")]
+    real = mouser.search_keyword
+
+    def broken(key, term, records=20):
+        raise mouser.MouserError("Mouser meldet zu viele Anfragen; bitte später noch einmal.")
+
+    monkeypatch.setattr(mouser, "search_keyword", broken)
+    ready = prepared(lager_voll, "NE555P")
+    assert (ready.mouser["match"], ready.mouser["note"]) == ("exact", "")
+    assert ready.value("manufacturer") == "Texas Instruments"
+    assert real is not broken
+
+
+@pytest.mark.parametrize(
+    "number, description, terms, expected",
+    [
+        ("IRLZ44NPBF", "MOSFETs 55V", ["irlz44"], True),
+        ("LM317T", "Spannungsregler", ["lm 317"], True),
+        ("SC0917", "Einzelkartencomputer Raspberry Pi Pico H", ["pico h"], True),
+        ("DFR0667", "Lademodul mit TP4056, Micro USB", ["TP4056"], True),
+        ("SN74HC595N", "Schieberegister", ["74hc595"], True),  # Vorsilbe des Herstellers
+        # Echte Fehltreffer der Stichwortsuche (Test vom 2026-12-04):
+        ("3SBC5251K1", "Kleinsignal-Relais", ["bc525"], False),
+        ("TOBC5-25-BLK", "Mehrleiterkabel Cat5e", ["bc525"], False),
+        ("HW-13-08-G-D-250", "Steckverbinder", ["HW-130"], False),
+        ("BC5470", "Transistor", ["bc547"], False),  # die Zahl geht weiter: ein anderes Teil
+        ("G5V-2", "Signalrelais", ["ab"], False),  # zu kurze Begriffe zählen nicht
+    ],
+)
+def test_nur_treffer_die_zum_suchbegriff_passen(number, description, terms, expected):
+    assert mouser._relevant({"number": number, "description": description}, terms) is expected
+
+
+def test_bestellnummer_in_der_eingabe(lager_voll, shop):
+    shop.exact["ne555p"] = [part("NE555P", "Texas Instruments", "Zeitgeber")]
+    ready = prepared(lager_voll, "NE555P dip8")
+    assert (ready.value("part"), ready.mouser["match"]) == ("NE555P", "exact")
+    # Die ursprüngliche Eingabe bleibt als Alias auffindbar.
+    assert (ready.value("aliases"), ready.source("aliases")) == (["NE555P dip8"], {"kind": "input"})
+    assert ready.files == []  # Mouser hatte kein Datenblatt
+
+
+def test_dasselbe_teil_in_zwei_verpackungen_zaehlt_einmal(lager_voll, shop):
+    reel = dict(IRLZ44NPBF, MouserPartNumber="942-IRLZ44NPBF-R")
+    shop.exact["irlz44npbf"] = [IRLZ44NPBF, reel]
+    ready = prepared(lager_voll, "IRLZ44NPBF")
+    assert (ready.mouser["match"], len(ready.mouser["candidates"])) == ("exact", 1)
+
+
+def test_ungenaue_eingabe_ergibt_auswahlliste(lager_voll, shop):
+    shop.keyword["irlz44"] = (8, [IRLZ44NPBF, IRLZ44PBF, RELAIS])
+    ready = prepared(lager_voll, "irlz44")
+
+    ms = ready.mouser
+    assert (ms["match"], ms["selected"], ms["total"]) == ("choice", "", 8)
+    # Das Relais passt zu keinem Suchbegriff und fällt weg.
+    assert [c["number"] for c in ms["candidates"]] == ["IRLZ44NPBF", "IRLZ44PBF"]
+    # Übernommen ist nichts: Die Felder kommen weiter nur aus der Eingabe.
+    assert (ready.value("part"), ready.source("part")) == ("irlz44", {"kind": "input"})
+    assert ready.value("manufacturer") == "" and ready.files == []
+    assert shop.calls == [("partnumber", "irlz44"), ("keyword", "irlz44")]
+
+
+def test_nichts_gefunden(lager_voll, shop):
+    shop.keyword["bc525"] = (2, [RELAIS])
+    ready = prepared(lager_voll, "bc525")
+    assert (ready.mouser["match"], ready.mouser["candidates"]) == ("none", [])
+    assert ready.mouser["note"] == mouser.NOTHING_FOUND
+    assert ready.status == "ready"
+
+
+def test_mehrere_genaue_treffer_werden_nicht_geraten(lager_voll, shop):
+    shop.exact["lm317t"] = [part("LM317T", "STMicroelectronics"), part("LM317T", "onsemi")]
+    ready = prepared(lager_voll, "LM317T")
+    assert ready.mouser["match"] == "choice"
+    assert [c["manufacturer"] for c in ready.mouser["candidates"]] == ["STMicroelectronics", "onsemi"]
+    assert all(c["exact"] for c in ready.mouser["candidates"])
+    assert ready.source("part") == {"kind": "input"}
+
+
+def test_mouser_nicht_erreichbar_haelt_nichts_auf(lager_voll, shop):
+    shop.error = urllib.error.URLError(TimeoutError("zu langsam"))
+    ready = prepared(lager_voll, "IRLZ44NPBF")
+    assert ready.status == "ready" and ready.error == ""
+    assert "nicht erreichbar" in ready.mouser["note"] and ready.mouser["candidates"] == []
+    assert ready.source("part") == {"kind": "input"}
+
+
+def test_datenblatt_nicht_ladbar(lager_voll, shop, monkeypatch):
+    def fetch(url):
+        raise websearch.WebError("Die Seite antwortet mit Fehler 403.")
+
+    monkeypatch.setattr(websearch, "fetch", fetch)
+    shop.exact["irlz44npbf"] = [IRLZ44NPBF]
+    ready = prepared(lager_voll, "IRLZ44NPBF")
+    assert ready.status == "ready" and ready.files == []
+    assert ready.mouser["match"] == "exact" and ready.mouser["datasheet"] is None
+    assert ready.mouser["candidates"][0]["datasheet_url"] == SHEET  # der Link bleibt sichtbar
+    assert any("Datenblatt von Mouser nicht geladen" in e["text"] for e in ready.log)
+
+
+def test_abschnitt_von_hand_geaendert_wird_bereinigt():
+    cleaned = mouser.clean({
+        "match": "erfunden", "total": "viele", "selected": " 942-X ",
+        "candidates": [
+            {"number": "X", "url": "javascript:alert(1)", "exact": "ja", "fremd": 1},
+            {"number": ""}, "kaputt",
+        ],
+        "datasheet": {"url": "file:///c:/x.pdf", "file": "x.pdf"},
+    })
+    assert (cleaned["match"], cleaned["total"], cleaned["selected"]) == ("", 0, "942-X")
+    assert cleaned["candidates"] == [{
+        "number": "X", "mouser_number": "", "manufacturer": "", "description": "", "category": "",
+        "url": "", "datasheet_url": "", "exact": False,
+    }]
+    assert cleaned["datasheet"] is None
+    assert mouser.clean(None) == mouser.EMPTY
+
+
+# ------------------------------------------------------------------ mit KI und Recherche
+
+
+LLM_CFG = dict(
+    CFG,
+    llm={"base_url": "http://127.0.0.1:1235/v1", "model": "meta/muse-glimmer"},
+    websearch={"searxng_url": "http://127.0.0.1:8888"},
+)
+EINORDNUNG = {
+    "suchbegriffe": ["IRLZ44N", "IRLZ44NPBF"], "art": "haendlerteil", "hauptchips": [],
+    "hersteller": "", "gehaeuse": "TO-220", "beschreibung": "MOSFET", "sicherheit": "hoch",
+}
+AUSFUELLEN = {
+    "bezeichnung": "IRLZ44N", "kategorie": "mosfets", "unterkategorie": "", "beschreibung": "MOSFET N-Kanal",
+    "hersteller": "International Rectifier", "aliase": ["IRLZ44N"], "notizen": "Logic-Level-MOSFET.",
+}
+
+
+def fake_llm(monkeypatch, answers: dict, calls: list):
+    def post(url, body, timeout):
+        name = body["response_format"]["json_schema"]["name"]
+        calls.append((name, body))
+        return {
+            "model": body["model"],
+            "choices": [{"message": {"content": json.dumps(answers[name])}, "finish_reason": "stop"}],
+            "usage": {"completion_tokens": 10},
+        }
+
+    monkeypatch.setattr(llm, "_post", post)
+
+
+def test_suchbegriff_der_ki_waehlt_nicht_von_selbst(lager_voll, shop, monkeypatch):
+    """Die KI nennt IRLZ44NPBF; das ist ein genauer Treffer, aber nur ein Angebot."""
+    calls = []
+    fake_llm(monkeypatch, {"einordnung": EINORDNUNG, "ausfuellen": AUSFUELLEN,
+                           "quellen": {"datenblatt": -1, "quellen": []}}, calls)
+    monkeypatch.setattr(websearch, "search", lambda base, query, limit=8: [])
+    shop.exact["irlz44npbf"] = [IRLZ44NPBF]
+    shop.keyword["irlz44n"] = (83, [IRLZ44NPBF, part("IRLZ44NSPBF"), IRLZ44PBF])
+    ready = prepared(lager_voll, "irlz44n", LLM_CFG)
+
+    ms = ready.mouser
+    assert (ms["match"], ms["selected"]) == ("choice", "")
+    assert ms["terms"] == ["irlz44n", "IRLZ44NPBF"]  # „IRLZ44N“ ist dieselbe Eingabe
+    # Der genaue Treffer zuerst; IRLZ44PBF (ohne N) passt zu keinem Suchbegriff und fällt weg.
+    assert [(c["number"], c["exact"]) for c in ms["candidates"]] == [("IRLZ44NPBF", True), ("IRLZ44NSPBF", False)]
+    # Die Felder füllt in diesem Fall die KI, gekennzeichnet als ihr Vorschlag.
+    assert (ready.value("part"), ready.source("part")) == ("IRLZ44N", {"kind": "ai"})
+    assert ready.source("manufacturer") == {"kind": "ai"}
+
+
+def test_module_werden_nur_genau_gesucht(lager_voll, shop, monkeypatch):
+    calls = []
+    modul = dict(EINORDNUNG, suchbegriffe=["HW-130", "L293D"], art="modul", hauptchips=["L293D"])
+    leer = dict.fromkeys(AUSFUELLEN, "") | {"aliase": []}
+    fake_llm(monkeypatch, {"einordnung": modul, "ausfuellen": leer,
+                           "quellen": {"datenblatt": -1, "quellen": []}}, calls)
+    monkeypatch.setattr(websearch, "search", lambda base, query, limit=8: [])
+    shop.exact["l293d"] = [part("L293D", "STMicroelectronics")]
+    shop.keyword["hw-130"] = (130, [part("HW-13-08", "Samtec")])
+    ready = prepared(lager_voll, "HW-130", LLM_CFG)
+    assert shop.calls == [("partnumber", "HW-130")]  # weder der Chip noch die Stichwortsuche
+    assert (ready.mouser["match"], ready.mouser["note"]) == ("none", mouser.ONLY_EXACT)
+
+
+def test_recherche_fuellt_nur_die_luecken(lager_voll, shop, monkeypatch):
+    """Mouser hat alles geliefert: Die Recherche sucht nicht, die KI überschreibt nichts."""
+    calls = []
+    fake_llm(monkeypatch, {"einordnung": EINORDNUNG, "ausfuellen": AUSFUELLEN}, calls)
+
+    def no_search(base, query, limit=8):
+        raise AssertionError("Die Recherche sollte nicht suchen.")
+
+    monkeypatch.setattr(websearch, "search", no_search)
+    shop.exact["irlz44npbf"] = [IRLZ44NPBF]
+    ready = prepared(lager_voll, "IRLZ44NPBF", LLM_CFG)
+
+    assert ready.status == "ready", ready.error
+    assert ready.research["note"] == research.NOT_NEEDED
+    assert [name for name, _ in calls] == ["einordnung", "ausfuellen"]
+    # Werte von Mouser bleiben; die KI ergänzt Kategorie, Aliase und Notizen.
+    assert (ready.value("part"), ready.source("part")["kind"]) == ("IRLZ44NPBF", "api")
+    assert (ready.value("manufacturer"), ready.source("manufacturer")["kind"]) == ("Infineon Technologies", "api")
+    assert (ready.value("category"), ready.source("category")) == ("mosfets", {"kind": "ai"})
+    assert ready.value("aliases") == ["IRLZ44N"]
+    # Die KI erfährt, was von Mouser kommt.
+    question = calls[-1][1]["messages"][-1]["content"]
+    assert "Vom Händler (Mouser) – Hersteller: Infineon Technologies" in question
+    assert "Kategorie beim Händler: MOSFETs" in question
+
+
+def test_recherche_sucht_das_fehlende_datenblatt(lager_voll, shop, monkeypatch):
+    """Mouser kennt das Teil, hat aber kein Datenblatt: Die Recherche lädt eines, liest aber nichts."""
+    calls = []
+    fake_llm(monkeypatch, {"einordnung": EINORDNUNG, "ausfuellen": AUSFUELLEN,
+                           "quellen": {"datenblatt": 0, "quellen": [0]}}, calls)
+    hit = websearch.Hit(SHEET, "IRLZ44NPbF Datenblatt", "PDF")
+    monkeypatch.setattr(websearch, "search", lambda base, query, limit=8: [hit])
+    shop.exact["irlz44npbf"] = [dict(IRLZ44NPBF, DataSheetUrl="")]
+    ready = prepared(lager_voll, "IRLZ44NPBF", LLM_CFG)
+
+    assert ready.status == "ready", ready.error
+    assert ready.research["datasheet"] == {"url": SHEET, "file": "irlz44npbf.pdf"}
+    assert ready.research["read"] == []  # Hersteller und Beschreibung sind schon da
+    assert [name for name, _ in calls] == ["einordnung", "quellen", "ausfuellen"]
+    assert ready.files[0].source == {"kind": "web", "url": SHEET}
+
+
+# ------------------------------------------------------------------ Auswahl
+
+
+def test_treffer_auswaehlen(lager_voll, shop):
+    shop.keyword["irlz44"] = (8, [IRLZ44NPBF, IRLZ44PBF])
+    draft = prepared(lager_voll, "irlz44")
+
+    chosen = drafts.choose_candidate(lager_voll, draft.id, "942-IRLZ44NPBF")
+    assert (chosen.mouser["match"], chosen.mouser["selected"]) == ("chosen", "942-IRLZ44NPBF")
+    assert len(chosen.mouser["candidates"]) == 2  # die Liste bleibt, zum Umentscheiden
+    assert (chosen.value("part"), chosen.source("part")["name"]) == ("IRLZ44NPBF", "Mouser")
+    assert chosen.value("manufacturer") == "Infineon Technologies"
+    assert (chosen.value("aliases"), chosen.source("aliases")) == (["irlz44"], {"kind": "input"})
+    assert [f.path for f in chosen.files] == ["irlz44npbf.pdf"]
+    assert chosen.status == "ready"
+
+    # Umentscheiden: der andere Treffer; der Alias bleibt, ein zweites Datenblatt kommt nicht.
+    other = drafts.choose_candidate(lager_voll, draft.id, "IRLZ44PBF")
+    assert (other.value("part"), other.value("manufacturer")) == ("IRLZ44PBF", "Vishay")
+    assert other.value("aliases") == ["irlz44", "IRLZ44NPBF"]
+    assert [f.path for f in other.files] == ["irlz44npbf.pdf"]
+
+    with pytest.raises(ValueError, match="steht nicht in der Auswahlliste"):
+        drafts.choose_candidate(lager_voll, draft.id, "942-ERFUNDEN")
+    with pytest.raises(drafts.DraftNotFound):
+        drafts.choose_candidate(lager_voll, "20261127T091500Z", "942-IRLZ44NPBF")
+
+
+def test_auswahl_ersetzt_den_vorschlag_der_ki(lager_voll, shop):
+    shop.keyword["irlz44"] = (8, [IRLZ44NPBF])
+    draft = prepared(lager_voll, "irlz44")
+    path = draft.folder / drafts.DRAFT_FILE
+    doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    doc["fields"]["part"] = {"value": "IRLZ44N", "source": {"kind": "ai"}}
+    doc["fields"]["manufacturer"] = {"value": "International Rectifier", "source": {"kind": "ai"}}
+    doc["fields"]["aliases"] = {"value": ["irlz44"], "source": {"kind": "ai"}}
+    doc["fields"]["notes"] = {"value": "Notiz der KI", "source": {"kind": "ai"}}
+    path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+    chosen = drafts.choose_candidate(lager_voll, draft.id, "942-IRLZ44NPBF")
+    assert (chosen.value("manufacturer"), chosen.source("manufacturer")["kind"]) == ("Infineon Technologies", "api")
+    assert chosen.value("aliases") == ["irlz44", "IRLZ44N"]
+    assert chosen.source("aliases") == {"kind": "ai"}
+    assert chosen.value("notes") == "Notiz der KI"  # was Mouser nicht liefert, bleibt
+
+
+def test_auswaehlen_erst_wenn_fertig(lager_voll, shop):
+    draft = drafts.create(lager_voll, "irlz44")
+    with pytest.raises(ValueError, match="wird noch vorbereitet"):
+        drafts.choose_candidate(lager_voll, draft.id, "942-IRLZ44NPBF")
+
+
+# ------------------------------------------------------------------ Seite, API, CLI
+
+
+@pytest.fixture()
+def server(lager_voll, config_path):
+    app = create_app(lager_voll, dict(CFG, write_token=""), config_path)
+    return app, TestClient(app, client=("127.0.0.1", 50000))
+
+
+def test_auswahlliste_auf_der_seite(server, lager_voll, shop):
+    app, client = server
+    shop.keyword["irlz44"] = (8, [IRLZ44NPBF, part("IRLZ44<b>", "Vishay & Co", ProductDetailUrl="javascript:alert(1)")])
+    draft = drafts.create(lager_voll, "irlz44")
+    app.state.worker.run_once()
+
+    page = client.get(f"/vorschlag/{draft.id}").text
+    assert '<h2 id="mouser-titel">Mouser</h2>' in page
+    assert "mehrere mögliche Treffer" in page and "Übernommen ist davon nichts" in page
+    assert page.count(f'action="/vorschlag/{draft.id}/mouser"') == 2
+    assert 'name="nummer" value="942-IRLZ44NPBF"' in page
+    assert f'href="{SHEET}"' in page  # Link zum Datenblatt bei Mouser
+    # Angaben von Mouser werden sicher angezeigt.
+    assert "IRLZ44&lt;b&gt;" in page and "Vishay &amp; Co" in page
+    assert "javascript:alert" not in page
+    assert 'name="bezeichnung" value="irlz44"' in page
+
+    chosen = client.post(f"/vorschlag/{draft.id}/mouser", data={"nummer": "942-IRLZ44NPBF"}, follow_redirects=False)
+    assert (chosen.status_code, chosen.headers["location"]) == (303, f"/vorschlag/{draft.id}?hinweis=mouser")
+    page = client.get(chosen.headers["location"]).text
+    assert "Die Angaben von Mouser stehen jetzt in den Feldern" in page
+    assert 'name="bezeichnung" value="IRLZ44NPBF"' in page
+    assert 'name="hersteller" value="Infineon Technologies"' in page
+    assert "von Mouser" in page and "übernommen</span>" in page
+    assert page.count(f'action="/vorschlag/{draft.id}/mouser"') == 1  # der andere bleibt wählbar
+    assert "irlz44npbf.pdf" in page
+
+    wrong = client.post(f"/vorschlag/{draft.id}/mouser", data={"nummer": "erfunden"})
+    assert wrong.status_code == 400 and "steht nicht in der Auswahlliste" in wrong.text
+    assert client.post("/vorschlag/20261127T091500Z/mouser", data={"nummer": "x"}).status_code == 404
+
+
+def test_genauer_treffer_auf_der_seite(server, lager_voll, shop):
+    app, client = server
+    shop.exact["irlz44npbf"] = [IRLZ44NPBF]
+    draft = drafts.create(lager_voll, "IRLZ44NPBF")
+    app.state.worker.run_once()
+    page = client.get(f"/vorschlag/{draft.id}").text
+    assert "Genau ein Teil hat diese Bestellnummer" in page
+    assert f'action="/vorschlag/{draft.id}/mouser"' not in page
+    assert "Meintest du ein anderes" not in page
+    assert page.count("von Mouser") == 4  # Bezeichnung, Hersteller, Beschreibung, Datenblatt
+
+    saved = client.post(
+        f"/vorschlag/{draft.id}",
+        data={"bezeichnung": "IRLZ44NPBF", "kategorie": "mosfets", "name": "MOSFETs 55V 47A",
+              "hersteller": "Infineon Technologies", "menge": "2"},
+        follow_redirects=False,
+    )
+    assert saved.status_code == 303
+    assert (lager_voll / "mosfets" / "IRLZ44NPBF" / "irlz44npbf.pdf").is_file()
+
+
+def test_seite_ohne_mouser_zeigt_keinen_kasten(client, lager_voll):
+    draft = prepared(lager_voll, "NE555", {})
+    assert "mouser-titel" in client.get(f"/vorschlag/{draft.id}").text  # Hinweis „nicht eingerichtet“
+    assert mouser.NOT_CONFIGURED in client.get(f"/vorschlag/{draft.id}").text
+
+
+def test_auswahl_bei_schreibschutz(lager_voll, config_path, shop):
+    app = create_app(lager_voll, dict(CFG, write_token="geheim"), config_path)
+    client = TestClient(app, client=("127.0.0.1", 50000))
+    shop.keyword["irlz44"] = (8, [IRLZ44NPBF])
+    draft = prepared(lager_voll, "irlz44")
+    page = client.get(f"/vorschlag/{draft.id}").text
+    assert "IRLZ44NPBF" in page and f'action="/vorschlag/{draft.id}/mouser"' not in page
+    assert client.post(f"/vorschlag/{draft.id}/mouser", data={"nummer": "942-IRLZ44NPBF"}).status_code == 403
+    assert client.post(f"/api/v1/drafts/{draft.id}/mouser", json={"number": "942-IRLZ44NPBF"}).status_code == 403
+    assert drafts.load(lager_voll, draft.id).mouser["match"] == "choice"
+
+
+def test_einstellungen_zeigen_mouser_ohne_schluessel(server, client):
+    _app, with_key = server
+    page = with_key.get("/einstellungen/ki").text
+    assert "Schlüssel eingetragen" in page and KEY not in page
+    page = client.get("/einstellungen/ki").text
+    assert '<h2 id="mouser-titel">Mouser</h2>' in page and "Schlüssel eingetragen" not in page
+
+
+def test_api_auswahl(server, lager_voll, shop):
+    app, client = server
+    shop.keyword["irlz44"] = (8, [IRLZ44NPBF, IRLZ44PBF])
+    draft_id = client.post("/api/v1/drafts", json={"input": "irlz44"}).json()["id"]
+    assert client.get(f"/api/v1/drafts/{draft_id}").json()["mouser"] is None
+    app.state.worker.run_once()
+
+    body = client.get(f"/api/v1/drafts/{draft_id}").json()
+    assert body["mouser"]["match"] == "choice"
+    assert [c["mouser_number"] for c in body["mouser"]["candidates"]] == ["942-IRLZ44NPBF", "942-IRLZ44PBF"]
+    assert KEY not in json.dumps(body)
+
+    chosen = client.post(f"/api/v1/drafts/{draft_id}/mouser", json={"number": "942-IRLZ44PBF"})
+    assert chosen.status_code == 200
+    assert chosen.json()["fields"]["manufacturer"]["value"] == "Vishay"
+    assert chosen.json()["mouser"]["match"] == "chosen"
+    assert client.post(f"/api/v1/drafts/{draft_id}/mouser", json={"number": "nix"}).status_code == 400
+    assert client.post("/api/v1/drafts/20261127T091500Z/mouser", json={"number": "x"}).status_code == 404
+
+
+def test_cli_auswahl(lager_voll, shop, monkeypatch):
+    monkeypatch.setattr(cli, "_require_root", lambda: lager_voll)
+    monkeypatch.setattr(cli, "load_config", lambda: CFG)
+    runner = CliRunner()
+    shop.keyword["irlz44"] = (8, [IRLZ44NPBF, IRLZ44PBF])
+
+    result = runner.invoke(cli.app, ["draft", "new", "irlz44"])
+    assert result.exit_code == 0, result.output
+    draft_id = drafts.entries(lager_voll)[0].id
+    assert f"Mouser: Auswahlliste; übernehmen mit: lager draft pick {draft_id} <Nummer>" in result.output
+    assert "942-IRLZ44NPBF  IRLZ44NPBF, Infineon Technologies: MOSFETs 55V 47A" in result.output
+
+    picked = runner.invoke(cli.app, ["draft", "pick", draft_id, "942-IRLZ44NPBF"])
+    assert picked.exit_code == 0, picked.output
+    assert "Bezeichnung: IRLZ44NPBF  [von Mouser, https://www.mouser.de/ProductDetail/IRLZ44NPBF]" in picked.output
+    assert "Mouser: Treffer gewählt, übernommen" in picked.output
+    assert "* 942-IRLZ44NPBF" in picked.output
+    as_json = runner.invoke(cli.app, ["draft", "pick", draft_id, "942-IRLZ44PBF", "--json"])
+    assert json.loads(as_json.output)["fields"]["part"]["value"] == "IRLZ44PBF"
+    assert runner.invoke(cli.app, ["draft", "pick", draft_id, "nix"]).exit_code == 1
+
+    status = runner.invoke(cli.app, ["ai", "status", "--json"])
+    assert json.loads(status.output)["mouser_eingerichtet"] is True
+    assert KEY not in status.output

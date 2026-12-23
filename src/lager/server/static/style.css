@@ -180,6 +180,16 @@ button.chip:active { background: var(--bg); }
   .ai-list { grid-template-columns: 1fr; gap: 2px; }
   .ai-list dd { margin-bottom: 6px; }
 }
+/* Auswahlliste von Mouser: links das Teil, rechts „Übernehmen“. */
+.candidates { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.candidate {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px;
+  padding: 10px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.candidate.is-selected { border-color: var(--ok-line); }
+.candidate-main { flex: 1 1 200px; min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.candidate-links { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.candidate form { margin: 0; flex: none; }
 /* KI und Websuche: ein Modell je Zeile zum Auswählen. */
 .models { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
 .models legend { margin-bottom: 6px; color: var(--muted); font-size: .9rem; }

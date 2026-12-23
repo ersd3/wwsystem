@@ -31,6 +31,7 @@ from .. import files as filesmod
 from .. import labels as labelmod
 from .. import llm as llmmod
 from .. import lmstudio
+from .. import mouser as mousermod
 from .. import parts as partmod
 from .. import research as researchmod
 from .. import root as rootmod
@@ -41,7 +42,8 @@ from ..config import (
     CONFIG_PATH, load_config, set_lager_root, set_public_url,
 )
 from .schemas import (
-    Category, Draft, DraftDiscardResult, DraftList, FileDeleteResult, Health, IndexStatus,
+    Category, Draft, DraftChoice, DraftDiscardResult, DraftList, FileDeleteResult, Health,
+    IndexStatus,
     NewCategory, NewDraft, NewPart, Part, PartChanges, PartDeleteResult, RebuildResult,
     SearchResult, TrashList, TrashRestoreResult, UploadResult,
 )
@@ -623,6 +625,25 @@ def api_draft(request: Request, draft_id: str) -> dict:
         raise HTTPException(404, str(e))
     except ValueError as e:
         raise HTTPException(500, str(e))
+
+
+@api.post(
+    "/drafts/{draft_id}/mouser",
+    response_model=Draft,
+    dependencies=[Depends(require_write)],
+    summary="Einen Treffer aus der Auswahlliste von Mouser in den Vorschlag übernehmen",
+)
+def api_choose_candidate(request: Request, draft_id: str, body: DraftChoice) -> dict:
+    """Füllt Bezeichnung, Hersteller und Beschreibung des Vorschlags mit den Angaben von
+    Mouser und lädt das Datenblatt, wenn noch keines da ist. Gespeichert wird damit nichts:
+    Zum Bauteil wird ein Vorschlag nur durch Lukas (KONZEPT.md D25)."""
+    root = request.app.state.root
+    try:
+        return draftmod.choose_candidate(root, draft_id, body.number).as_dict(root)
+    except draftmod.DraftNotFound as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @api.delete(
@@ -1329,8 +1350,11 @@ def page_draft_create(request: Request, eingabe: str = Form("")):
 
 @pages.get("/vorschlag/{draft_id}", response_class=HTMLResponse)
 def page_draft(request: Request, draft_id: str, hinweis: str = ""):
-    erfolg = "Der Vorschlag ist aus dem Papierkorb zurück." if hinweis == "wiederhergestellt" else ""
-    return _draft_page(request, draft_id, erfolg=erfolg)
+    notices = {
+        "wiederhergestellt": "Der Vorschlag ist aus dem Papierkorb zurück.",
+        "mouser": "Die Angaben von Mouser stehen jetzt in den Feldern. Gespeichert ist noch nichts.",
+    }
+    return _draft_page(request, draft_id, erfolg=notices.get(hinweis, ""))
 
 
 @pages.post("/vorschlag/{draft_id}", dependencies=[Depends(require_write)])
@@ -1387,6 +1411,18 @@ def page_draft_file(request: Request, draft_id: str, rel_path: str) -> FileRespo
         content_disposition_type="inline" if inline else "attachment",
         headers={"X-Content-Type-Options": "nosniff"},
     )
+
+
+@pages.post("/vorschlag/{draft_id}/mouser", dependencies=[Depends(require_write)])
+def page_draft_choose(request: Request, draft_id: str, nummer: str = Form("")):
+    """Übernimmt einen Treffer der Auswahlliste von Mouser in die Felder des Vorschlags."""
+    try:
+        draftmod.choose_candidate(request.app.state.root, draft_id, nummer)
+    except draftmod.DraftNotFound:
+        return _draft_page(request, draft_id)
+    except ValueError as e:
+        return _draft_page(request, draft_id, meldung=str(e), status=400)
+    return RedirectResponse(f"/vorschlag/{draft_id}?hinweis=mouser", status_code=303)
 
 
 @pages.post("/vorschlag/{draft_id}/abbrechen", dependencies=[Depends(require_write)])
@@ -1493,6 +1529,7 @@ def _ai_settings(request: Request) -> dict:
         "ki_aktiv": llmmod.LlmSettings.from_config(cfg) is not None,
         "searx_url": searx,
         "searx_problem": websearch.check(searx) if searx else "",
+        "mouser_aktiv": mousermod.configured(cfg),
     }
 
 

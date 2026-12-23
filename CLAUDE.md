@@ -70,10 +70,13 @@ lesende Befehle, die Tests oder `tools/demo_server.py` nehmen (HANDOVER.md §7a)
   Dateien trotzdem einzeln mit `git add <datei>` vormerken, nicht `git add -A`: Im Beispiel-Lager
   `lager/` liegen Test-Bauteile von Lukas, die (noch) nicht eingecheckt werden (HANDOVER.md §10).
 - **Tests öffnen nie ein echtes Fenster und nutzen kein echtes Netz.** Dafür sorgen die Fixtures
-  `netz`, `keine_fenster` und `kein_sprachmodell` (LM Studio, `lms`, Internet) in
-  `tests/conftest.py`; wer ein Fenster, eine KI-Antwort, `lms` oder eine Webseite braucht,
-  ersetzt sie im Test (Beispiele: `fake_lm` in `test_assist.py`, `lms` in
-  `test_ki_einstellungen.py`, `web` in `test_research.py`).
-- **KI mit echtem Modell prüfen:** `tools/demo_server.py --ki` (Wegwerf-Lager, nur der Abschnitt
-  `llm` aus der eigenen `config.yaml`). LM Studio danach wieder entladen und stoppen
-  (HANDOVER.md §7, „LM Studio bei Lukas“).
+  `netz`, `keine_fenster` und `kein_sprachmodell` (LM Studio, `lms`, Internet, Mouser) in
+  `tests/conftest.py`; wer ein Fenster, eine KI-Antwort, `lms`, eine Webseite oder Mouser
+  braucht, ersetzt sie im Test (Beispiele: `fake_lm` in `test_assist.py`, `lms` in
+  `test_ki_einstellungen.py`, `web` in `test_research.py`, `shop` in `test_mouser.py`).
+- **Mit echten Diensten prüfen:** `tools/demo_server.py --ki` (Wegwerf-Lager mit KI, Websuche
+  und Mouser aus der eigenen `config.yaml`) oder `--mouser` (nur Mouser, schnell). LM Studio
+  danach wieder entladen und stoppen (HANDOVER.md §7, „LM Studio bei Lukas“).
+- **Mouser-Schlüssel:** steht nur in der lokalen `config.yaml` (`mouser.api_key`). Nie
+  ausgeben, nie in Code, Doku, Tests oder Commit-Nachrichten. Fehlermeldungen von
+  `mouser.py` nennen die Adresse der Anfrage nicht, weil der Schlüssel darin steht.

@@ -94,7 +94,7 @@ class FileDeleteResult(BaseModel):
 
 class DraftField(BaseModel):
     value: Union[str, List[str]]  # Liste bei aliases und tags
-    # Herkunft: kind (input | api | library | web), dazu name, url, quote. Leer = keine.
+    # Herkunft: kind (input | api | library | web | ai), dazu name, url, quote. Leer = keine.
     source: Dict[str, str]
 
 
@@ -145,6 +145,34 @@ class DraftResearch(BaseModel):
     note: str = ""
 
 
+class DraftMouserCandidate(BaseModel):
+    number: str  # Bestellnummer des Herstellers
+    mouser_number: str = ""
+    manufacturer: str = ""
+    description: str = ""
+    category: str = ""  # Kategorie bei Mouser
+    url: str = ""  # Produktseite
+    datasheet_url: str = ""
+    exact: bool = False  # Bestellnummer passt genau zu einem Suchbegriff
+
+
+class DraftMouser(BaseModel):
+    """Suche bei Mouser. Ein Treffer gilt erst, wenn er übernommen ist (exact oder chosen)."""
+
+    at: str = ""
+    terms: List[str] = []  # womit genau gesucht wurde
+    match: str = ""  # exact (übernommen) | choice (Auswahlliste) | chosen (von Lukas gewählt) | none
+    selected: str = ""  # Mouser-Nummer des übernommenen Treffers
+    candidates: List[DraftMouserCandidate] = []
+    total: int = 0  # Treffer der Stichwortsuche insgesamt
+    datasheet: Optional[Dict[str, str]] = None  # {url, file}
+    note: str = ""
+
+
+class DraftChoice(BaseModel):
+    number: str  # Mouser-Nummer oder Bestellnummer eines Treffers der Auswahlliste
+
+
 class DraftLogEntry(BaseModel):
     at: str  # ISO 8601, UTC
     text: str
@@ -161,6 +189,7 @@ class Draft(BaseModel):
     fields: Dict[str, DraftField]  # part, category, subcategory, name, manufacturer, aliases, tags, notes
     files: List[DraftFile]
     ai: Optional[DraftAi] = None  # None, solange die KI-Stufe noch nicht gelaufen ist
+    mouser: Optional[DraftMouser] = None  # None, solange Mouser nicht gefragt wurde
     research: Optional[DraftResearch] = None  # None, solange die Recherche nicht gelaufen ist
     log: List[DraftLogEntry] = []  # Schritte beim Vorbereiten
 

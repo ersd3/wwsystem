@@ -195,9 +195,13 @@ def _kind(field: dict | None) -> str:
 
 
 def _datasheet_text(doc: dict, folder: Path | None) -> str:
-    research = doc.get("research") if isinstance(doc.get("research"), dict) else {}
-    sheet = research.get("datasheet") if isinstance(research.get("datasheet"), dict) else None
-    if not sheet or folder is None or not sheet.get("file"):
+    sheet = None
+    for section in ("mouser", "research"):  # das Datenblatt der Schnittstelle zuerst
+        found = doc.get(section) if isinstance(doc.get(section), dict) else {}
+        if isinstance(found.get("datasheet"), dict) and found["datasheet"].get("file"):
+            sheet = found["datasheet"]
+            break
+    if not sheet or folder is None:
         return ""
     path = folder / str(sheet["file"])
     try:
@@ -214,9 +218,19 @@ def _question(doc: dict, cats: list[dict], sheet: str) -> str:
         lines.append(f"Suchbegriffe: {', '.join(ai['search_terms'])}")
     if ai.get("kind"):
         lines.append(f"Einordnung: {KIND_LABELS.get(ai['kind'], ai['kind'])}")
-    for key, label in (("manufacturer", "Hersteller"), ("name", "Beschreibung")):
-        if _kind(fields.get(key)) == "web" and _value(fields.get(key)):
-            lines.append(f"Belegt aus dem Netz – {label}: {_value(fields[key])}")
+    origins = {"web": "Belegt aus dem Netz", "api": "Vom Händler (Mouser)"}
+    for key, label in (("part", "Bezeichnung"), ("manufacturer", "Hersteller"), ("name", "Beschreibung")):
+        if _kind(fields.get(key)) in origins and _value(fields.get(key)):
+            lines.append(f"{origins[_kind(fields[key])]} – {label}: {_value(fields[key])}")
+    mouser = doc.get("mouser") if isinstance(doc.get("mouser"), dict) else {}
+    for candidate in mouser.get("candidates") or []:
+        if (
+            isinstance(candidate, dict)
+            and mouser.get("match") in ("exact", "chosen")
+            and candidate.get("mouser_number") == mouser.get("selected")
+            and candidate.get("category")
+        ):
+            lines.append(f"Kategorie beim Händler: {candidate['category']}")
     lines.append("Vorhandene Kategorien (id: Name; Unterkategorien):")
     for c in cats:
         subs = ", ".join(c["subs"]) or "keine"

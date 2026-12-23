@@ -35,7 +35,7 @@ import yaml
 
 from . import assist
 from . import files as filesmod
-from . import names, research, trash
+from . import mouser, names, research, trash
 from . import parts as partmod
 
 DRAFT_DIR = "_entwuerfe"
@@ -99,6 +99,7 @@ class Draft:
     error: str = ""  # Grund bei failed
     updated: str = ""  # letzte Änderung des Stands, ISO 8601 in UTC
     ai: dict | None = None  # Hinweise der KI ohne Beleg (assist.py); None = noch keine
+    mouser: dict | None = None  # Suche bei Mouser (mouser.py); None = noch keine
     research: dict | None = None  # Recherche im Netz (research.py); None = noch keine
     log: tuple = ()  # Schritte beim Vorbereiten: ({"at": …, "text": …}, …)
 
@@ -132,6 +133,7 @@ class Draft:
                 for item in self.files
             ],
             "ai": dict(self.ai) if self.ai is not None else None,
+            "mouser": dict(self.mouser) if self.mouser is not None else None,
             "research": dict(self.research) if self.research is not None else None,
             "log": [dict(entry) for entry in self.log],
         }
@@ -231,6 +233,7 @@ def load(root: Path, draft_id: str) -> Draft:
         error=str(doc.get("error") or "") if status == "failed" else "",
         updated=str(doc.get("updated") or created),
         ai=assist.clean(doc["ai"]) if isinstance(doc.get("ai"), dict) else None,
+        mouser=mouser.clean(doc["mouser"]) if isinstance(doc.get("mouser"), dict) else None,
         research=research.clean(doc["research"]) if isinstance(doc.get("research"), dict) else None,
         log=_clean_log(doc.get("log")),
     )
@@ -394,11 +397,13 @@ def _stage_input(root: Path, doc: dict, cfg: dict, step: Progress) -> None:
 
 # Die Stufen eines Vorschlags, in dieser Reihenfolge (KONZEPT.md §6d). Jede bekommt das Lager,
 # den Inhalt von draft.yaml (zum Ergänzen), die Einstellungen und `step` für den Fortschritt.
-# Stufe 2 ist die KI (Suchbegriffe und Einordnung, assist.py), dann die Recherche im Netz
-# (research.py). Händler-Schnittstellen und KiCad kommen später dazu.
+# Stufe 2 ist die KI (Suchbegriffe und Einordnung, assist.py), dann Mouser (mouser.py), die
+# Recherche im Netz für die Lücken (research.py) und das Vorausfüllen durch die KI. Weitere
+# Händler und KiCad kommen später dazu.
 STAGES: tuple[Callable[[Path, dict, dict, Progress], None], ...] = (
     _stage_input,
     assist.stage,
+    mouser.stage,
     research.stage,
     assist.fill_stage,
 )
@@ -509,6 +514,24 @@ def requeue(root: Path, draft_id: str) -> Draft:
     if doc.get("status") not in ("queued", "running"):
         doc.update({"status": "queued", "error": "", "updated": _now()})
         _write(folder, doc)
+    return load(root, draft_id)
+
+
+def choose_candidate(root: Path, draft_id: str, number: str) -> Draft:
+    """Übernimmt einen Treffer aus der Auswahlliste von Mouser in den Vorschlag (mouser.choose).
+
+    Gespeichert wird damit noch nichts: Das Bauteil entsteht erst durch `save`. ValueError,
+    wenn der Vorschlag noch vorbereitet wird oder es den Treffer nicht gibt.
+    """
+    folder = _folder(root, draft_id)
+    if (folder / LOCK_FILE).exists() and not _lock_is_stale(folder / LOCK_FILE):
+        raise ValueError("Der Vorschlag wird gerade vorbereitet.")
+    ensure_reviewable(load(root, draft_id))
+    doc = _read_doc(folder)
+    doc["fields"] = doc.get("fields") if isinstance(doc.get("fields"), dict) else {}
+    mouser.choose(doc, number, folder)
+    doc["updated"] = _now()
+    _write(folder, doc)
     return load(root, draft_id)
 
 

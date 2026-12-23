@@ -76,5 +76,18 @@
         {% if not schreibschutz %}<button type="submit">Speichern</button>{% endif %}
       </form>
     </section>
+
+    <section aria-labelledby="mouser-titel">
+      <h2 id="mouser-titel">Mouser</h2>
+      <p>
+        {% if mouser_aktiv %}<span class="status status-ready">Schlüssel eingetragen</span>
+        {% else %}<span class="status">nicht eingerichtet</span>{% endif %}
+      </p>
+      <p class="hint">
+        Mouser liefert Hersteller, Beschreibung und Datenblatt zu Teilen mit Bestellnummer. Der
+        Schlüssel (Search API, kostenlos) steht nur in der config.yaml auf dem Server-PC unter
+        <code>mouser.api_key</code>; er lässt sich hier weder ansehen noch ändern.
+      </p>
+    </section>
   </article>
 {% endblock %}

@@ -1,23 +1,23 @@
 # HANDOVER — Bauteile-Lagersystem „Lager“
 
-**Stand:** 2026-11-29, Version 0.9.2
-**Zuletzt bearbeitet von:** Claude Opus 5.5 (Claude Code), vorher Claude Fable 5.2
+**Stand:** 2026-12-23, Version 0.10.0
+**Zuletzt bearbeitet von:** Claude Fable 5.2 (Claude Code), vorher Claude Opus 5.5
 **Vorgeschichte:** begonnen von einem lokalen LM-Studio-Agenten am 2026-11-11; die ganze Historie steht in Git.
 
 Dieses Dokument beschreibt den aktuellen Zustand. Regeln und Befehle in Kurzform stehen in
-[CLAUDE.md](CLAUDE.md), Konzept und Entscheidungen (D1–D34) in [KONZEPT.md](KONZEPT.md).
+[CLAUDE.md](CLAUDE.md), Konzept und Entscheidungen (D1–D35) in [KONZEPT.md](KONZEPT.md).
 
 ---
 
 ## 0. Einstieg für den nächsten Agenten
 
-**Der Stand ist abgeschlossen:** Alles bis Version 0.9.0 ist committet und auf `main` gepusht.
-**In Arbeit ist „Automatisch ergänzen“** (KONZEPT.md §6d, D25–D32): Das Grundgerüst
-„Vorschlag“ (Vorbereiten im Hintergrund), die Hinweise der KI mit Modellauswahl für alle (der
-Server lädt das Modell selbst, passend zum freien Grafikspeicher) und eine erste Fassung der
-Recherche im Netz über SearXNG sind fertig. **SearXNG läuft noch nicht** (kein Docker/WSL auf
-Lukas' PC). Händler-Schnittstellen fehlen: Mouser nicht freigegeben, DigiKey später.
-Welcher Schritt als Nächstes kommt, steht in §9.
+**Stand in Git:** Alles bis Version 0.10.0 (Mouser-Stufe) ist committet und auf `main` gepusht.
+**In Arbeit ist „Automatisch ergänzen“** (KONZEPT.md §6d, D25–D35). Fertig sind: das
+Grundgerüst „Vorschlag“ (Vorbereiten im Hintergrund), die Hinweise der KI mit Modellauswahl
+für alle (der Server lädt das Modell selbst, passend zum freien Grafikspeicher), Mouser als
+Händler-Schnittstelle (genauer Treffer wird übernommen, sonst Auswahlliste), die Recherche
+im Netz über SearXNG (läuft mit Docker auf Lukas' PC) und das Vorausfüllen durch die KI.
+DigiKey kommt später. **Als Nächstes will Lukas das Foto als Eingabe** (§9).
 
 **In dieser Reihenfolge lesen:** `CLAUDE.md` (Regeln, Befehle, Stolpersteine), dieses Dokument,
 dann von `KONZEPT.md` nur die Abschnitte, die zur Aufgabe gehören (§3 Ordner, §5 Kategorien,
@@ -30,7 +30,7 @@ git status --short
 .venv\Scripts\python.exe -m pytest tests -q
 ```
 
-- `pytest` muss 342 bestandene Tests melden. Wenn nicht, zuerst das klären.
+- `pytest` muss 527 bestandene Tests melden. Wenn nicht, zuerst das klären.
 - `git status` zeigt zwei Einträge, die **absichtlich nicht eingecheckt** sind und so bleiben,
   bis Lukas entscheidet (§10): `lager/categories.yaml` (geändert) und `lager/microcontroller/`
   (neu). Nicht committen, nicht zurücksetzen, nicht löschen. Die `config.yaml` taucht nicht
@@ -83,7 +83,7 @@ Lukas verwaltet privat eine große Sammlung elektronischer Bauteile. Das System 
 | 3a | QR-Etiketten: Seite `/etiketten` (Druck auf A4), QR-Code auf der Bauteilseite, Adresse als Name, `lager qr url`, `lager qr make` | fertig; von Lukas geprüft: Das Handy liest den Code |
 | – | Verwalten (0.6.0): freie Bezeichnungen, Unterkategorien, umbenennen, verschieben, löschen in den Papierkorb, Hochladen mit Fortschritt, Ordner-Auswahlfenster | fertig; von Lukas am PC ausprobiert: Umbenennen und Löschen gehen, den Papierkorb hat er nicht gefunden |
 | – | Rückmeldung zu 0.6.0 (0.7.0): drei eigene Knöpfe mit neuem Design, eigene Seiten für Umbenennen und Löschen, Papierkorb-Seite mit Wiederherstellen, `config.yaml` lokal | fertig; von Lukas noch nicht ausprobiert |
-| A | Automatisch ergänzen (KONZEPT.md §6d): Vorschlag aus Mouser, KiCad-Bibliothek und lokaler KI-Recherche, Prüfseite | in Arbeit: Grundgerüst „Vorschlag“ (0.8.0, von Lukas ausprobiert, Wünsche umgesetzt), Hinweise der KI mit Modellauswahl (0.9.0, mit echtem Modell geprüft) und Recherche über SearXNG und Vorausfüllen durch die KI (0.9.0–0.9.2, mit echten Diensten geprüft) fertig; Mouser-Schlüssel funktioniert, Mouser-Stufe noch offen (§9) |
+| A | Automatisch ergänzen (KONZEPT.md §6d): Vorschlag aus Mouser, KiCad-Bibliothek und lokaler KI-Recherche, Prüfseite | in Arbeit: Grundgerüst „Vorschlag“ (0.8.0, von Lukas ausprobiert, Wünsche umgesetzt), Hinweise der KI mit Modellauswahl (0.9.0, mit echtem Modell geprüft), Recherche über SearXNG und Vorausfüllen durch die KI (0.9.0–0.9.2, mit echten Diensten geprüft) und Mouser (0.10.0, mit echtem Schlüssel geprüft) fertig; als Nächstes das Foto als Eingabe (§9) |
 | 3b | HTTPS mit Kamera-Scanner in der Seite und Startbildschirm | offen |
 | 4 | MCP-Server für die Datenpflege durch lokale Agenten | offen |
 | 5 | Mengen ein- und ausbuchen mit Verlauf | offen |
@@ -178,6 +178,25 @@ lassen, (B) KiCad-Dateien als Bibliothek bereitstellen.
   frei formulierte Notizen mit Vermerk „KI-Zusammenfassung, ohne Gewähr“: die einzige
   Ausnahme von „Nichts erfinden“ (auch in CLAUDE.md Regel 5). `tools/demo_server.py --ki`
   übernimmt auch die SearXNG-Adresse.
+- **0.10.0 (2026-12-23, Auftrag von Lukas, D35): Mouser-Stufe.** Geändert: `mouser.py` (neu),
+  `drafts.py`, `research.py`, `assist.py`, `websearch.py`, `cli.py`, `server/app.py`,
+  `server/schemas.py`, Vorlagen `draft.html`, `new.html`, `ai_settings.html`, `style.css`,
+  `tests/test_mouser.py` (neu), `tests/test_research.py`, `tests/conftest.py`,
+  `tools/demo_server.py`, `config.example.yaml`, Doku.
+  - `mouser.py`: Stufe zwischen `assist.stage` und `research.stage`. Genaue Suche mit der
+    Eingabe (und ihren Wörtern, die wie eine Bestellnummer aussehen): genau ein Teil →
+    übernommen (Bezeichnung, Hersteller, Beschreibung „von Mouser“, Datenblatt als PDF).
+    Sonst Auswahlliste aus genauen Treffern zu den Suchbegriffen der KI und gefilterten
+    Treffern der Stichwortsuche. Module und Standardbauteile nur genau.
+  - Übernehmen eines Treffers: Seite (`POST /vorschlag/<ID>/mouser`), `lager draft pick`,
+    `POST /api/v1/drafts/<ID>/mouser`; Kern `drafts.choose_candidate` → `mouser.choose`.
+  - Die Recherche füllt nur noch Lücken (`research.NOT_NEEDED`, wenn Mouser alles hat); die
+    KI überschreibt Mouser nicht und sieht beim Vorausfüllen die Werte und die Kategorie
+    von Mouser.
+  - Seite „KI und Websuche“ und `lager ai status` zeigen, ob ein Schlüssel eingetragen ist.
+  - `websearch.pdf_to_text`: Text aus bloßen Zeichennamen („/G72/G69 …“) zählt als leer;
+    `pypdf`-Warnungen sind abgeschaltet.
+  - `tools/demo_server.py --mouser` (nur Mouser, ohne KI); `--ki` nimmt Mouser mit.
 
 ## 3. Arbeitsregeln
 
@@ -225,9 +244,11 @@ Python 3.14 ist für das Benutzerkonto installiert. Das venv liegt in `.venv` (n
 | `lager draft save <ID> [-c <kategorie>] [-p <Bezeichnung>] …`, `lager draft discard <ID>` | Vorschlag als Bauteil speichern (fehlende Angaben aus dem Vorschlag) oder in den Papierkorb |
 | `lager draft prepare <ID>` | Vorschlag noch einmal vorbereiten, z. B. nachdem LM Studio gestartet wurde |
 | `lager draft cancel <ID>` | Vorbereiten abbrechen; danach von Hand ergänzen |
-| `lager ai models`, `lager ai use <Modell> [--denkstufe low\|standard]`, `lager ai status` | Modelle in LM Studio mit Anteil auf der Grafikkarte; Modell für alle wählen; Stand von KI und SearXNG |
+| `lager draft pick <ID> <Nummer>` | einen Treffer aus der Auswahlliste von Mouser in den Vorschlag übernehmen (Nummer aus `lager draft show`); speichert nichts |
+| `lager ai models`, `lager ai use <Modell> [--denkstufe low\|standard]`, `lager ai status` | Modelle in LM Studio mit Anteil auf der Grafikkarte; Modell für alle wählen; Stand von KI, SearXNG und Mouser (nur ob ein Schlüssel eingetragen ist) |
 | `lager ai searxng <Adresse>` | Adresse der eigenen SearXNG speichern und prüfen (`""` schaltet die Recherche ab) |
-| `python tools/demo_server.py --ki` | Wegwerf-Lager mit der KI aus der eigenen `config.yaml` (nur Abschnitt `llm`); in `.claude/launch.json` als `lager-demo-ki` auf Port 8766 |
+| `python tools/demo_server.py --ki` | Wegwerf-Lager mit KI, Websuche und Mouser aus der eigenen `config.yaml` (Abschnitte `llm`, `websearch`, `mouser`); in `.claude/launch.json` als `lager-demo-ki` auf Port 8766 |
+| `python tools/demo_server.py --mouser` | Wegwerf-Lager nur mit Mouser (ohne KI, in Sekunden fertig): Trefferlisten ansehen; `lager-demo-mouser` auf Port 8767 |
 | `python tools/probelauf.py mouser [Begriff …] [--exakt]` | Mouser-Schlüssel prüfen, Trefferlisten ansehen (Schlüssel aus `config.yaml`, wird nie ausgegeben) |
 | `python tools/probelauf.py modell [--model ID] [--bild PFAD] [--json DATEI] [--denken niedrig]` | ein geladenes Modell über LM Studio auf Tempo und Güte testen |
 | `python tools/probelauf.py reihe --ordner ORDNER [--bild PFAD] [--stunden N]` | alle Modelle in LM Studio nacheinander laden und testen, beide Denkstufen, Übersicht in `ORDNER/uebersicht.md`; schon getestete werden übersprungen, am Ende wird alles entladen |
@@ -277,9 +298,13 @@ src/lager/
   websearch.py      SearXNG-Suche (search, check), Seiten lesen (fetch, html_to_text), keine Abrufe
                     ins eigene Netz (check_public_url); _open ist die einzige Netz-Stelle
   research.py       Recherche-Stufe: queries_for, Auswahl durch die KI, Datenblatt laden,
-                    Lesen mit Belegprüfung (verify), clean
+                    Lesen mit Belegprüfung (verify), clean; füllt nur Lücken (NOT_NEEDED)
+  mouser.py         Mouser-Stufe: api_key, search_exact, search_keyword, own_terms, _relevant
+                    (Filter der Stichwortsuche), stage, apply, choose, selected, clean;
+                    _post ist die einzige Stelle, die zu Mouser geht (in Tests gesperrt)
   drafts.py         Vorschläge („Automatisch ergänzen“): create (Stand queued), process (Stufen aus
                     STAGES, Sperrdatei .in-arbeit), pending, process_pending, load, entries,
+                    choose_candidate (Treffer von Mouser übernehmen),
                     finish (Dateien ins neue Bauteil, Vorschlag weg), save (für die CLI),
                     discard (Papierkorb), describe_source (Herkunft als Text und sicherer Link)
   labels.py         QR-Etiketten: Adresse (Vorschlag, Prüfung), QR-Code, Text einpassen, A4-Seiten
@@ -320,8 +345,11 @@ tests/
   test_assist.py         KI: Einstellungen, Anfrage, Fehlertexte, Stufe, Seite, API, CLI (mit Attrappe)
   test_ki_einstellungen.py  Modellauswahl, GPU-Anteil, Laden über lms, config-Zeilen, Seite, lager ai
   test_research.py       SearXNG, Seiten lesen, Belegprüfung, Recherche-Stufe, Abbrechen, Seite
+  test_mouser.py         Mouser: Suche, Fehlertexte ohne Schlüssel, Filter, Stufe, Zusammenspiel mit
+                         KI und Recherche, Auswahlliste auf Seite, API und CLI (Attrappe `shop`)
 tools/
-  demo_server.py         Wegwerf-Lager mit Server für Sichtprüfungen im Browser (§7a); --ki mit LM Studio
+  demo_server.py         Wegwerf-Lager mit Server für Sichtprüfungen im Browser (§7a); --ki mit LM Studio,
+                         Websuche und Mouser; --mouser nur mit Mouser
   probelauf.py           Probelauf für „Automatisch ergänzen“: Mouser und lokale Modelle (§9)
   searxng.py             SearXNG mit Docker starten, prüfen, eintragen, stoppen (§4a)
   searxng/               docker-compose.yml, config/settings.yml; .env (Schlüssel) bleibt lokal
@@ -375,6 +403,16 @@ config.yaml              Einstellungen dieses Rechners (nicht in Git, wird aus d
   `note`) und `log` [{at, text}]. Ein Wert aus dem Netz kommt nur mit bestandener
   Belegprüfung in `fields`, mit `source` {kind: web, url, quote}, und nie über einen
   vorhandenen Wert. Gesperrte Abrufe: nicht http(s), Adressen im eigenen Netz.
+- **Mouser (D35):** Abschnitt `mouser` in `draft.yaml` (`at`, `terms`, `match`
+  exact/choice/chosen/none, `selected` = Mouser-Nummer, `candidates` [{number,
+  mouser_number, manufacturer, description, category, url, datasheet_url, exact}], `total`,
+  `datasheet` {url, file}, `note`). Von selbst übernommen wird nur ein Teil, dessen
+  Bestellnummer genau der Eingabe entspricht; alles andere nur durch
+  `drafts.choose_candidate`. Werte von Mouser tragen `source` {kind: api, name: Mouser, url}.
+  Ein Fehler bei Mouser macht den Vorschlag nicht zu `failed`. Der Schlüssel erscheint in
+  keiner Ausgabe (auch nicht in Fehlertexten, `as_dict` oder der Einstellungsseite).
+- **Reihenfolge der Stufen:** Eingabe → KI (Suchbegriffe) → Mouser → Recherche (nur Lücken)
+  → KI (Vorausfüllen). Vorrang der Werte: Mouser und belegte Werte vor Vorschlägen der KI.
 - **Stufen (drafts.STAGES):** Aufruf `stage(root, doc, cfg, step)`; `step(text)` schreibt den
   Fortschritt und bricht mit `Cancelled` ab, wenn `.abbrechen` im Ordner liegt;
   `step.folder` ist der Ordner des Vorschlags. Fehler mit `for_user = True` erscheinen so,
@@ -402,6 +440,7 @@ config.yaml              Einstellungen dieses Rechners (nicht in Git, wird aus d
   `POST /p/<teil>/dateien/loeschen`, `POST /papierkorb/wiederherstellen`, `POST /index/rebuild`,
   `POST /einstellungen/lager-ordner`, `POST /einstellungen/ordner-waehlen`,
   `POST /papierkorb/oeffnen`, `POST /etiketten/adresse`, `POST /anmelden`, `POST /abmelden`,
+  `POST /vorschlag/<ID>/mouser`, `POST /api/v1/drafts/<ID>/mouser`,
   `POST /api/v1/{parts,parts/<teil>/files,categories,index/rebuild,trash/<id>/restore}`,
   `PATCH /api/v1/parts/<teil>`, `DELETE /api/v1/parts/<teil>`,
   `DELETE /api/v1/parts/<teil>/files/<pfad>`.
@@ -429,6 +468,14 @@ config.yaml              Einstellungen dieses Rechners (nicht in Git, wird aus d
 - **Echte `config.yaml`:** Server-Tests übergeben immer `config_path` aus der Fixture.
 - **Geheimnisse:** Der Mouser-Schlüssel steht nur in Lukas' lokaler `config.yaml`
   (`mouser.api_key`). Nie ausgeben, nie in Doku, Tests oder Commit-Nachrichten schreiben.
+  Er steht in der Adresse jeder Anfrage an Mouser: Fehler von `urllib` deshalb nie mit der
+  Adresse weiterreichen (`mouser._call` baut eigene Texte).
+- **Mouser antwortet in der Sprache des Kontos:** Beschreibungen und Kategorien kommen bei
+  Lukas auf Deutsch („Lineare Spannungsregler“). Die Stichwortsuche ist unscharf; ohne den
+  Filter `mouser._relevant` stehen fremde Teile in der Liste. Vereinzelt bricht Mouser die
+  Verbindung ab; `_call` versucht es dann ein zweites Mal.
+- **Texte auf der Prüfseite und Tests:** `test_drafts.py` zählt, wie oft „von Mouser“ auf
+  der Seite steht. Feste Texte der Seite deshalb anders formulieren.
 - **LM Studio bei Lukas:** Der Server lauscht auf Port **1235** (nicht 1234). Muse Glimmer
   (18 GB) passt nicht ganz in die 16 GB der Grafikkarte: laden mit
   `lms load meta/muse-glimmer -c 8192 --gpu 0.65 --ttl 3600`; der Anteil hängt vom freien
@@ -458,8 +505,9 @@ config.yaml              Einstellungen dieses Rechners (nicht in Git, wird aus d
   würde. Wer sie braucht, ersetzt sie im Test durch eine Attrappe (Beispiel: Fixture `opened`
   in `test_trash.py`). Ebenso sperrt `kein_sprachmodell` den Weg zu LM Studio (`llm._post`),
   das Starten von `lms`/nvidia-smi (`lmstudio._run`; `lms_path` gilt als nicht vorhanden) und
-  das Internet (`websearch._open`). Attrappen: `fake_lm` (test_assist.py), Fixture `lms`
-  (test_ki_einstellungen.py), Fixture `web` (test_research.py). Adressen in Tests als Zahl
+  das Internet (`websearch._open`, `mouser._post`). Attrappen: `fake_lm` (test_assist.py),
+  Fixture `lms` (test_ki_einstellungen.py), Fixture `web` (test_research.py), Fixture `shop`
+  (test_mouser.py). Adressen in Tests als Zahl
   (z. B. 93.184.216.34), sonst würde die Prüfung aufs eigene Netz einen Namen auflösen.
 - **Leere Formularfelder:** FastAPI ersetzt einen leeren Wert eines `Form(...)` mit Standard
   durch den Standard. Deshalb heißt „Standard des Modells“ im Formular `standard`, nicht "".
@@ -524,18 +572,21 @@ Was sich bewährt hat:
 
 ## 8. Geprüft und nicht geprüft
 
-- **Geprüft:** `pytest` → 477 Tests bestehen (Kern 15, CLI 16, Index 26, Dateien 26, Server lesend
-  21, Server schreibend 32, Phase 2 19, Etiketten 90, Verwalten 79, Papierkorb 20, Vorschläge 56,
-  KI 23, KI-Einstellungen 23, Recherche 31). Das PDF-Lesen wird mit einem im Test erzeugten
-  echten PDF geprüft. `tools/searxng.py` nur ohne Docker ausprobiert (klare Meldung).
+- **Geprüft:** `pytest` → 527 Tests bestehen (darunter Mouser 46, Recherche 32). Das
+  PDF-Lesen wird mit einem im Test erzeugten echten PDF geprüft.
+- **Mouser mit echtem Schlüssel geprüft (2026-12-23):** die Suche für neun Eingaben
+  (Ergebnisse in KONZEPT.md §6d „Mouser“); im Browser bei 375 px mit
+  `tools/demo_server.py --mouser`: Auswahlliste, „Übernehmen“ (lädt das Datenblatt von
+  Mouser, 230 kB), Umentscheiden, „kein passendes Teil“, Seite „KI und Websuche“; kein
+  Überlauf, keine Fehler in Konsole und Server-Protokoll. Dazu ein ganzer Durchlauf mit
+  KI, Mouser und SearXNG (`--ki`), Zeiten in KONZEPT.md §6d.
 - **Mit echtem LM Studio geprüft (2026-11-27, `--ki`, 375 px):** Ohne geladenes Modell lud der
   Server Muse Glimmer selbst mit 65 % (Vorschlag samt Laden 40 s); die Seite „KI und
   Websuche“ zeigte danach den richtigen Stand; Wechsel auf Gemma auf der Seite entlud Muse,
   der nächste Vorschlag lud Gemma ganz auf die Grafikkarte (samt Laden 20 s). Danach alles
   entladen und LM Studio gestoppt.
-- **Nicht mit echten Diensten geprüft:** die Recherche (SearXNG läuft nicht; nur Attrappen
-  für Suche, Seiten und KI), das Herunterladen und Lesen echter Datenblätter, der Start von
-  SearXNG mit Docker.
+- **Recherche mit echten Diensten geprüft** (2026-11-29 und 2026-12-23: SearXNG mit Docker,
+  Datenblätter laden und lesen); Ergebnisse in KONZEPT.md §6d.
 - **Mit echtem Modell geprüft für 0.9.0 (2026-11-27, Wegwerf-Lager mit `--ki`, 375 px):** drei
   Bauteile im Hintergrund vorbereitet (Liste „wartet“ → „in Arbeit“ → „bereit zum Prüfen“),
   Hinweise der KI auf der Prüfseite, Knopf übernimmt einen Suchbegriff als Bezeichnung und
@@ -570,9 +621,10 @@ Was sich bewährt hat:
   Kasten). Das Ordner-Auswahlfenster öffnet sich über den anderen Fenstern; Abbrechen und
   Auswahl kommen im Eingabefeld an.
 - **Von Lukas am Handy geprüft (Stand 0.5.0):** Seiten öffnen, PDF öffnen, QR-Code lesen.
-- **Nicht geprüft:** 0.7.0 und 0.8.0 bei Lukas und am echten Handy; die Herkunft „von Mouser“
-  oder „aus einer Quelle im Netz“ und Dateien im Vorschlag nur mit von Hand geänderten
-  Vorschlägen in Tests (es gibt noch keine Suche, die sie erzeugt); die Funktionen aus 0.6.0 am echten Handy; die Dateiauswahl über den echten
+- **Nicht geprüft:** 0.7.0 bis 0.10.0 bei Lukas an seinem Lager und am echten Handy (die
+  Auswahlliste von Mouser hat er noch nicht gesehen); `lager draft pick` nur in Tests; die
+  Grenze von Mouser (30 Anfragen je Minute) bei vielen Vorschlägen hintereinander; die
+  Funktionen aus 0.6.0 am echten Handy; die Dateiauswahl über den echten
   Dateidialog (nur per Skript ausgelöst); Umbenennen oder Löschen, während eine Datei des
   Bauteils geöffnet ist (die Fehlermeldung ist vorgesehen, aber nicht ausgelöst worden); ein
   Ausdruck auf Papier mit den neuen dreizeiligen Bezeichnungen; das Auswahlfenster unter Linux;
@@ -628,12 +680,9 @@ man erkennt, dass er fertig ist.
      Stufe in `drafts.STAGES` und füllt `draft.yaml` (Werte mit `source`, Dateien in den
      Ordner des Vorschlags); Seite, Speichern und Verwerfen sind schon da.
    - **Schritt 3, Hinweise der KI: fertig** (0.9.0).
-   - **Mouser: Schlüssel funktioniert seit 2026-12-04.** Der erste Schlüssel gehörte zu einer
-     anderen Mouser-Schnittstelle; Lukas hat den für die Search API eingetragen (nur lokale
-     `config.yaml`, nie ausgeben). Testergebnisse und Folgerungen in KONZEPT.md §6d „Mouser“:
-     Stichwortsuche unscharf, genaue Suche nur mit voller Bestellnummer (IRLZ44NPBF, nicht
-     IRLZ44N), No-Name-Teile wie HW-130 gibt es dort nicht. Die Mouser-Stufe ist noch nicht
-     gebaut; DigiKey kommt später.
+   - **Schritt 2, Mouser: fertig** (0.10.0, D35). Der Schlüssel für die Search API steht nur
+     in der lokalen `config.yaml` (nie ausgeben). Stand und Regeln in KONZEPT.md §6d „Stand:
+     Mouser“, Testergebnisse unter „Mouser“ am Ende von §6d. DigiKey kommt später.
    - **Modelle: getestet** in der Nacht vom 26. auf den 27.11. (Gemma 4 12B, Muse Glimmer,
      Qwen 3.8 27B, je zwei Denkstufen). Tabelle und Beobachtungen in KONZEPT.md §6d. Kurz: alle
      belegen sauber und finden mit Suche das Hersteller-Datenblatt; Gemma ist fünfmal so
@@ -642,15 +691,22 @@ man erkennt, dass er fertig ist.
      Die Rohberichte lagen nur im Scratchpad der Sitzung; ein neu geladenes Modell lässt sich
      mit `probelauf.py reihe` nachtesten.
 
-   **Als Nächstes, nach Absprache mit Lukas:**
-   - **Recherche mit echten Bauteilen nachschärfen:** SearXNG läuft (Docker, §4a), PDF-Leser
-     und Vorausfüllen sind drin. Ergebnisse des ersten echten Laufs in KONZEPT.md §6d.
-   - **Händler anbinden (Schritt 2)**, sobald Lukas Schlüssel hat (DigiKey später). Jede
-     Quelle als eigene Stufe mit Herkunft; Schlüssel nur in der lokalen `config.yaml`.
-     Vorher klären: Bleibt die Herkunft beim gespeicherten Bauteil (KONZEPT.md §6d)?
+   **Als Nächstes (Wunsch von Lukas, 2026-12-23): Schritt 6, Foto als Eingabe.** Ein Knopf im
+   Lager öffnet am Handy die Kamera; nach Auslösen und Bestätigen entsteht ohne weiteres
+   Zutun ein Vorschlag: Die KI liest aus dem Foto den Suchbegriff, danach läuft alles wie
+   bisher. Der Entwurf dazu steht in KONZEPT.md §6d „Entwurf: Foto als Eingabe“; gebaut wird
+   erst nach dem Ja von Lukas zu den offenen Punkten dort.
+   **Danach, nach Absprache mit Lukas:**
+   - **Recherche mit echten Bauteilen nachschärfen** (Ergebnisse der echten Läufe in
+     KONZEPT.md §6d).
+   - **Weitere Händler** (DigiKey, sobald Lukas einen Schlüssel hat): jede Quelle als eigene
+     Stufe nach dem Muster von `mouser.py`; Schlüssel nur in der lokalen `config.yaml`.
+     Offen: Bleibt die Herkunft beim gespeicherten Bauteil (KONZEPT.md §6d)?
    Fertig ist jeder Schritt mit Tests, Prüfung im Browser (und mit echten Diensten) und Doku.
-2. **Rückmeldung von Lukas zu 0.7.0 bis 0.9.0 einarbeiten,** sobald er die Knöpfe, den
-   Papierkorb und „Automatisch ergänzen“ mit KI an seinem Lager benutzt hat.
+2. **Rückmeldung von Lukas zu 0.7.0 bis 0.10.0 einarbeiten,** sobald er die Knöpfe, den
+   Papierkorb und „Automatisch ergänzen“ mit KI und Mouser an seinem Lager benutzt hat.
+   Eine Frage dazu: Soll ein genauer Treffer zu einem Suchbegriff der KI von selbst
+   übernommen werden (heute nur Auswahlliste, D35)?
 3. **Nur falls Lukas es möchte: endgültig löschen im Programm** (einzelne Einträge oder den
    ganzen Papierkorb). Nicht umkehrbar: nur mit ausdrücklicher Bestätigung auf einer eigenen
    Seite. Bis dahin geht es bewusst nur im Explorer (D22).

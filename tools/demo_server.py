@@ -6,9 +6,12 @@ config.yaml an und startet den Server damit.
 
 Aufruf (im Projektordner):
 
-    .venv/Scripts/python.exe tools/demo_server.py [--port 8765] [--host 127.0.0.1] [--dir ORDNER] [--ki]
+    .venv/Scripts/python.exe tools/demo_server.py [--port 8765] [--host 127.0.0.1] [--dir ORDNER] [--ki] [--mouser]
 
-Mit --ki fragt der Server die KI aus der eigenen config.yaml (Abschnitt llm, LM Studio).
+Mit --ki fragt der Server die KI, die Websuche und Mouser aus der eigenen config.yaml
+(Abschnitte llm, websearch und mouser). Der Mouser-Schlüssel bleibt dabei im Arbeitsspeicher;
+in die config.yaml des Wegwerf-Lagers kommt er nicht. Mit --mouser nur Mouser, ohne KI: Das
+geht schnell und reicht, um Trefferlisten anzusehen.
 
 Ohne --dir entsteht ein Ordner im Temp-Verzeichnis. Ein angegebener Ordner muss neu oder
 leer sein; gelöscht wird nie etwas. Beenden mit Strg+C.
@@ -78,7 +81,11 @@ def main() -> None:
     parser.add_argument("--dir", type=Path, default=None, help="neuer oder leerer Ordner")
     parser.add_argument(
         "--ki", action="store_true",
-        help="KI wie in der eigenen config.yaml (nur der Abschnitt llm, z. B. LM Studio)",
+        help="KI, Websuche und Mouser wie in der eigenen config.yaml (llm, websearch, mouser)",
+    )
+    parser.add_argument(
+        "--mouser", action="store_true",
+        help="nur Mouser wie in der eigenen config.yaml (ohne KI und Websuche)",
     )
     args = parser.parse_args()
 
@@ -86,10 +93,14 @@ def main() -> None:
     root, config_path = build(base)
     cfg = {"write_token": ""}
     if args.ki:
-        # Nur KI und Websuche übernehmen, nichts anderes (z. B. keinen Mouser-Schlüssel).
+        # Nur die Dienste für Vorschläge übernehmen, nichts anderes. Der Mouser-Schlüssel
+        # steht damit nur im Arbeitsspeicher dieses Servers.
         own = load_config()
         cfg["llm"] = own.get("llm") or {}
         cfg["websearch"] = own.get("websearch") or {}
+        cfg["mouser"] = own.get("mouser") or {}
+    elif args.mouser:
+        cfg["mouser"] = load_config().get("mouser") or {}
     print(f"Wegwerf-Lager: {root}", flush=True)
     print(f"Server: http://{args.host}:{args.port}  (Beenden mit Strg+C)", flush=True)
     if args.ki:

@@ -30,6 +30,7 @@ MAX_SOURCES = 3
 MAX_TEXT_CHARS = 6000
 NOT_CONFIGURED = "Die Websuche ist nicht eingerichtet (config.yaml: websearch.searxng_url)."
 NO_AI = "Ohne KI gibt es keine Recherche (config.yaml, Abschnitt llm)."
+NOT_NEEDED = "Nicht nötig: Hersteller, Beschreibung und Datenblatt kommen von einer Schnittstelle."
 
 SYSTEM_PICK = """Du hilfst, zu einem elektronischen Bauteil verlässliche Quellen zu finden.
 Du bekommst das gesuchte Bauteil und eine nummerierte Liste von Suchtreffern (Titel, Adresse,
@@ -152,6 +153,23 @@ def clean(raw) -> dict:
     return result
 
 
+def _filled(field) -> bool:
+    return isinstance(field, dict) and bool(str(field.get("value") or "").strip())
+
+
+def _has_api_datasheet(doc: dict) -> bool:
+    """Hat eine Schnittstelle (z. B. Mouser) schon ein Datenblatt in den Vorschlag gelegt?"""
+    for item in doc.get("files") if isinstance(doc.get("files"), list) else []:
+        source = item.get("source") if isinstance(item, dict) else None
+        if (
+            isinstance(source, dict)
+            and source.get("kind") == "api"
+            and str(item.get("path") or "").lower().endswith(".pdf")
+        ):
+            return True
+    return False
+
+
 def queries_for(doc: dict) -> list[str]:
     """Suchanfragen: Datenblatt zum ersten Suchbegriff, dazu Eingabe und Hauptchip."""
     text = " ".join(str(doc.get("input") or "").split())
@@ -224,6 +242,14 @@ def stage(root: Path, doc: dict, cfg: dict, step) -> None:
         doc["research"] = dict(copy.deepcopy(EMPTY), note=NO_AI if settings is None else NOT_CONFIGURED)
         return
     folder = step.folder  # Ordner des Vorschlags (drafts.Progress)
+    fields = doc.setdefault("fields", {})
+    # Was eine Schnittstelle (Mouser) schon geliefert hat, sucht die Recherche nicht noch
+    # einmal: Sie füllt nur die Lücken (Grundsatz 3).
+    missing = [f for f in FIELDS.values() if not _filled(fields.get(f))]
+    have_sheet = _has_api_datasheet(doc)
+    if not missing and have_sheet:
+        doc["research"] = dict(copy.deepcopy(EMPTY), note=NOT_NEEDED)
+        return
     result = dict(copy.deepcopy(EMPTY), at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
     result["queries"] = queries_for(doc)
 
@@ -242,7 +268,9 @@ def stage(root: Path, doc: dict, cfg: dict, step) -> None:
 
     step(f"Die KI wählt aus {len(hits)} Treffern Datenblatt und Quellen …")
     datasheet, sources = _pick(settings, doc, hits)
-    to_read = [hits[n] for n in sources]
+    if have_sheet:
+        datasheet = -1  # das Datenblatt der Schnittstelle bleibt das einzige
+    to_read = [hits[n] for n in sources] if missing else []
     loaded: dict[str, websearch.Page] = {}  # schon geladene Seiten (das Datenblatt)
 
     if datasheet >= 0:
@@ -263,11 +291,11 @@ def stage(root: Path, doc: dict, cfg: dict, step) -> None:
             # Das Datenblatt (oder die Seite an seiner Stelle) wird zuerst gelesen: Es ist die
             # verlässlichste Quelle. Ein PDF ohne Text (eingescannt) bringt keine Belege.
             loaded[hit.url] = page
-            to_read = [hit] + [h for h in to_read if h.url != hit.url]
+            if missing:
+                to_read = [hit] + [h for h in to_read if h.url != hit.url]
             if page.kind == "pdf" and not page.text.strip():
                 step("Das Datenblatt enthält keinen lesbaren Text (vermutlich eingescannt).")
 
-    fields = doc.setdefault("fields", {})
     for hit in to_read[: MAX_SOURCES + 1]:
         step(f"Die KI liest: {hit.url}")
         page = loaded.get(hit.url)

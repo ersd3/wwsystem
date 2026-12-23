@@ -225,6 +225,15 @@ def test_pdf_wird_gelesen():
     assert websearch.pdf_to_text(b"%PDF-1.4 kaputt") == ("", "")
 
 
+def test_pdf_mit_unlesbarer_schrift_zaehlt_als_leer():
+    """Manche Datenblätter liefern nur Zeichennamen statt Buchstaben (bei Mouser gesehen)."""
+    garbled = make_pdf(["/G72/G69/G88/G70/G69/G84/G174/G32/G80/G111/G119/G101/G114", "/G77/G79/G83/G70/G69/G84"])
+    assert websearch.pdf_to_text(garbled) == ("", "")
+    # Ein einzelner solcher Name in sonst lesbarem Text stört nicht.
+    mixed = make_pdf(["IRLZ44NPbF HEXFET Power MOSFET", "Symbol /G72 siehe Seite 2"])
+    assert "HEXFET Power MOSFET" in websearch.pdf_to_text(mixed)[1]
+
+
 def test_pdf_laden_mit_text(monkeypatch):
     monkeypatch.setattr(websearch, "_open", lambda url, timeout, accept: FakeResponse(DATASHEET, "application/pdf", PDF))
     page = websearch.fetch(PDF)

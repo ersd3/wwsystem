@@ -67,10 +67,65 @@
         Unter einem vorgeschlagenen Wert steht, woher er kommt.
       </p>
       <p class="hint">
-        Vorgeschlagen ist bisher die Bezeichnung aus deiner Eingabe. Die KI liefert Suchbegriffe
-        und eine Einordnung als Hinweise; die Suche bei Händlern und im Netz folgt.
+        Werte eines Händlers (Mouser) und aus dem Netz tragen einen Link zur Quelle. Gelb
+        markierte Werte hat die KI ohne Beleg vorausgefüllt; sie kann sich irren.
       </p>
     </div>
+
+    {% set ms = entwurf.mouser %}
+    {% if ms and (ms.candidates or ms.note) %}
+    <section class="ai" aria-labelledby="mouser-titel">
+      <h2 id="mouser-titel">Mouser</h2>
+      {% if ms.note %}<p class="hint">{{ ms.note }}</p>{% endif %}
+      {% if ms.match == "exact" %}
+      <p>
+        Genau ein Teil hat diese Bestellnummer. Seine Angaben stehen in den Feldern.
+        {% if ms.candidates | length > 1 %}Meintest du ein anderes, wähle dort „Übernehmen“.{% endif %}
+      </p>
+      {% elif ms.match == "chosen" %}
+      <p>Du hast einen Treffer gewählt. Seine Angaben stehen in den Feldern.</p>
+      {% elif ms.match == "choice" %}
+      <p>
+        Mouser hat {{ "einen möglichen Treffer" if ms.candidates | length == 1 else "mehrere mögliche Treffer" }}.
+        Übernommen ist davon nichts. Passt einer, wähle „Übernehmen“: Bezeichnung, Hersteller,
+        Beschreibung und Datenblatt kommen dann von Mouser.
+      </p>
+      {% endif %}
+      {% if ms.candidates %}
+      <ul class="candidates">
+        {% for c in ms.candidates %}
+        {% set gewaehlt = ms.match in ("exact", "chosen") and c.mouser_number == ms.selected %}
+        <li class="candidate{% if gewaehlt %} is-selected{% endif %}">
+          <span class="candidate-main">
+            <span class="part">{{ c.number }}</span>
+            <span class="meta">{{ c.manufacturer }}{% if c.manufacturer and c.category %} · {% endif %}{{ c.category }}</span>
+            {% if c.description %}<span>{{ c.description }}</span>{% endif %}
+            <span class="meta candidate-links">
+              {% if c.exact %}<span>Bestellnummer passt genau</span>{% endif %}
+              {% if c.url %}<a href="{{ c.url }}" target="_blank" rel="noopener noreferrer">Seite bei Mouser</a>{% endif %}
+              {% if c.datasheet_url %}<a href="{{ c.datasheet_url }}" target="_blank" rel="noopener noreferrer">Datenblatt</a>{% endif %}
+            </span>
+          </span>
+          {% if gewaehlt %}
+          <span class="status status-ready">übernommen</span>
+          {% elif not schreibschutz %}
+          <form action="/vorschlag/{{ entwurf.id }}/mouser" method="post">
+            <input type="hidden" name="nummer" value="{{ c.mouser_number or c.number }}">
+            <button type="submit" class="quiet" aria-label="{{ c.number }} von {{ c.manufacturer }} übernehmen">Übernehmen</button>
+          </form>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% if ms.candidates | length > 1 and not schreibschutz %}
+      <p class="hint">
+        „Übernehmen“ lädt die Seite neu. Was du unten schon geändert, aber noch nicht
+        gespeichert hast, geht dabei verloren.
+      </p>
+      {% endif %}
+      {% endif %}
+    </section>
+    {% endif %}
 
     {% if ai %}
     <section class="ai" aria-labelledby="ki-titel">

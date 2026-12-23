@@ -26,7 +26,8 @@ write_token: ""
 
 # Automatisch ergänzen (KONZEPT.md §6d). Den Schlüssel nur in der eigenen
 # config.yaml eintragen, nie hier: Diese Vorlage steht in Git und ist öffentlich.
-# Kostenloser Schlüssel: mouser.com, „Search API“ (noch nicht angebunden).
+# Kostenloser Schlüssel: mouser.com, „Search API“ (nicht der Schlüssel der anderen
+# Mouser-Schnittstellen). Ohne Schlüssel wird Mouser übersprungen.
 mouser:
   api_key: ""
 

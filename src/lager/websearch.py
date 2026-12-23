@@ -15,6 +15,7 @@ from __future__ import annotations
 import io
 import ipaddress
 import json
+import logging
 import re
 import socket
 import urllib.error
@@ -29,6 +30,8 @@ from . import __version__
 from .config import set_section_value
 
 USER_AGENT = f"Lager/{__version__} (privates Bauteile-Lager)"
+# pypdf meldet bei vielen Datenblättern Warnungen zu Schriften; sie helfen niemandem.
+logging.getLogger("pypdf").setLevel(logging.ERROR)
 SEARCH_TIMEOUT = 30
 FETCH_TIMEOUT = 25
 MAX_HTML_BYTES = 3 * 1024 * 1024
@@ -232,7 +235,13 @@ def pdf_to_text(data: bytes, max_pages: int = PDF_PAGES) -> tuple[str, str]:
     except Exception:  # noqa: BLE001 - verschlüsselt, kaputt oder kein echtes PDF
         return "", ""
     lines = (" ".join(line.split()) for line in "\n".join(parts).splitlines())
-    return " ".join(title.split()), "\n".join(line for line in lines if line)
+    text = "\n".join(line for line in lines if line)
+    # Manche PDFs liefern statt Buchstaben nur Zeichennamen („/G72/G69/G88 …“): Die Schrift
+    # lässt sich nicht übersetzen. So ein Text ist nicht lesbar und zählt als leer.
+    glyphs = sum(len(m) for m in re.findall(r"/G\d+", text))
+    if text and glyphs > len(text) / 3:
+        text = ""
+    return " ".join(title.split()), text
 
 
 def fetch(url: str) -> Page:

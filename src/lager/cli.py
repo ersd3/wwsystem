@@ -23,6 +23,7 @@ from . import lmstudio, websearch
 from . import db as dbmod
 from . import dialogs as dialogmod
 from . import drafts as draftmod
+from . import mouser as mousermod
 from . import files as filesmod
 from . import indexer
 from . import labels as labelmod
@@ -839,6 +840,20 @@ def _echo_draft(draft: draftmod.Draft) -> None:
         source = draftmod.describe_source(item.source)
         origin = f"  [{source['text']}]" if source else ""
         typer.echo(f"  Datei: {item.path} ({item.size} B){origin}")
+    ms = draft.mouser
+    if ms is not None and (ms["candidates"] or ms["note"]):
+        states = {
+            "exact": "genau ein Teil mit dieser Bestellnummer, übernommen",
+            "chosen": "Treffer gewählt, übernommen",
+            "choice": f"Auswahlliste; übernehmen mit: lager draft pick {draft.id} <Nummer>",
+        }
+        typer.echo(f"  Mouser: {states.get(ms['match'], ms['note'])}")
+        for c in ms["candidates"]:
+            mark = "*" if ms["match"] in ("exact", "chosen") and c["mouser_number"] == ms["selected"] else " "
+            typer.echo(
+                f"   {mark} {c['mouser_number'] or c['number']}  {c['number']}, {c['manufacturer']}: "
+                f"{c['description']}"
+            )
     ai = draft.ai
     if ai is None:
         return
@@ -997,6 +1012,24 @@ def draft_save(
     _print({"teil": str(part_dir), "fehler": errors}, as_json)
 
 
+@draft_app.command("pick")
+def draft_pick(
+    entwurf: str = typer.Argument(..., help="ID aus `lager draft list`"),
+    nummer: str = typer.Argument(..., help="Mouser-Nummer aus `lager draft show`, z. B. 942-IRLZ44NPBF"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Übernimmt einen Treffer aus der Auswahlliste von Mouser in den Vorschlag (speichert nichts)."""
+    root = _require_root()
+    try:
+        draft = draftmod.choose_candidate(root, entwurf, nummer)
+    except ValueError as e:
+        _fail(str(e))
+    if as_json:
+        _print(draft.as_dict(root), True)
+    else:
+        _echo_draft(draft)
+
+
 @draft_app.command("cancel")
 def draft_cancel(
     entwurf: str = typer.Argument(..., help="ID aus `lager draft list`"),
@@ -1040,7 +1073,7 @@ def _ai_models(cfg: dict) -> list[dict]:
 
 @ai_app.command("status")
 def ai_status(as_json: bool = typer.Option(False, "--json")) -> None:
-    """Zeigt, welches Modell gilt, ob LM Studio gesteuert wird und ob SearXNG sucht."""
+    """Zeigt, welches Modell gilt, ob LM Studio gesteuert wird, ob SearXNG sucht und ob Mouser eingerichtet ist."""
     cfg = load_config()
     settings = llmmod.LlmSettings.from_config(cfg)
     searx = websearch.searxng_url(cfg)
@@ -1052,6 +1085,7 @@ def ai_status(as_json: bool = typer.Option(False, "--json")) -> None:
         "server_laedt_modelle": bool(settings and lmstudio.manages(cfg, settings.base_url)),
         "searxng": searx,
         "searxng_problem": websearch.check(searx) if searx else "nicht eingerichtet",
+        "mouser_eingerichtet": mousermod.configured(cfg),
     }
     _print(data, as_json)
 

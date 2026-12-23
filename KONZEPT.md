@@ -296,14 +296,14 @@ normale Kamera-App des Handys öffnet sie; eine eigene App ist nicht nötig (D8)
   Rechnen in Millimetern). Das Druckbild ist HTML mit festen mm-Maßen; ein PDF wird nicht
   erzeugt, der Browser kann aber als PDF drucken.
 
-## 6d. Automatisch ergänzen (D25; Schritte 1, 3 und 5 umgesetzt in 0.8.0 und 0.9.0)
+## 6d. Automatisch ergänzen (D25; Schritte 1, 2 (Mouser), 3 und 5 umgesetzt in 0.8.0 bis 0.10.0)
 
 Von Lukas am 2026-11-26 bestätigter Plan. Umgesetzt sind der Probelauf (Schritt 0, Ergebnisse
-unten), das Grundgerüst „Vorschlag“ (Schritt 1), die Hinweise der KI (Schritt 3) mit
-Modellauswahl, und eine erste Fassung der Recherche im Netz über SearXNG (Schritt 5), siehe
-„Stand“. Eine Händler-Schnittstelle ist noch nicht angebunden: Lukas hat Schritt 2 (Mouser) am
-2026-11-27 zurückgestellt, weil der Schlüssel nicht freigegeben ist; er möchte sich nicht auf
-einen Händler verlassen. DigiKey kommt später (Lukas bekommt gerade keinen Schlüssel).
+unten), das Grundgerüst „Vorschlag“ (Schritt 1), Mouser als erste Händler-Schnittstelle
+(Schritt 2, 0.10.0), die Hinweise der KI (Schritt 3) mit Modellauswahl, die Recherche im Netz
+über SearXNG (Schritt 5) und das Vorausfüllen durch die KI, siehe „Stand“. Lukas möchte sich
+nicht auf einen Händler verlassen; DigiKey kommt später (er bekommt gerade keinen Schlüssel).
+Als Nächstes gewünscht (Lukas, 2026-12-23): das Foto als Eingabe (Schritt 6).
 
 **Ziel.** Beim Anlegen eines Bauteils gibt Lukas einen Namen, ein Foto oder einen Screenshot
 (z. B. einer Shop-Seite) ein und wählt „Automatisch ergänzen“. Das Programm sucht Datenblatt,
@@ -344,7 +344,7 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
 |---|---|---|
 | 1 | Eingabe aufräumen (Leerzeichen, Groß/Klein), ohne KI | – |
 | 2 | KI bildet Suchbegriffe und ordnet ein: Händlerteil, Modul/No-Name oder generisch (nur ein Wert, z. B. 10 kΩ) | Suchbegriffe sichtbar |
-| 3 | Mouser: genau ein exakter Treffer wird vorausgewählt, mehrere ergeben eine Auswahlliste (Bild, Hersteller, Gehäuse), keiner geht an Stufe 5 | „Schnittstelle“ |
+| 3 | Mouser: genau ein Teil mit der eingegebenen Bestellnummer wird übernommen; sonst eine Auswahlliste (Bestellnummer, Hersteller, Beschreibung) zum Antippen; findet Mouser nichts, füllt Stufe 5 die Lücken | „von Mouser“ |
 | 4 | KiCad und 3D: KiCad-Bibliothek über das Gehäuse, sonst Modell von Mouser/SamacSys; fehlt es, Knopf „Modell anfragen“ (Lukas schickt ab), am Bauteil „angefragt am …“, das gelieferte ZIP wird beim Hochladen einsortiert | „Bibliothek“ / „SamacSys“ |
 | 5 | KI-Recherche nur für die Lücken: Websuche, Seite und PDF lesen, Bild ansehen; Belegprüfung; Fortschrittsseite mit jedem Schritt und Stopp-Knopf | „Quelle“ mit Link |
 | 6 | Seite „Vorschlag prüfen“: jeder Wert mit Herkunft, Dateien zum Ansehen, „Speichern“ legt das Bauteil an | – |
@@ -355,14 +355,14 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
    lokalen Modelle (`tools/probelauf.py`). Modelle getestet; Mouser wartet auf den Schlüssel.
 1. Grundgerüst „Vorschlag“: Entwürfe, Seite „Vorschlag prüfen“, Speichern. Eingabe: Name.
    **Umgesetzt in 0.8.0**, siehe „Stand“.
-2. Händler anbinden (zuerst Mouser geplant, jetzt mehrere Quellen, siehe „Datenquellen“):
-   Suche, Auswahlliste, Datenblatt laden, Kennwerte. Mouser-Schlüssel funktioniert seit
-   2026-12-04 (siehe „Mouser“ unten); noch nicht gebaut.
+2. Händler anbinden (zuerst Mouser, später mehrere Quellen, siehe „Datenquellen“): Suche,
+   Auswahlliste, Datenblatt laden. **Mouser umgesetzt in 0.10.0**, siehe „Stand: Mouser“.
+   Kennwerte als eigene Felder gibt es nicht (die `part.yaml` hat keine); DigiKey später.
 3. Suchbegriffe durch die KI (Stufe 2). **Umgesetzt in 0.9.0**, siehe „Stand“.
 4. KiCad und 3D (Stufe 4).
 5. KI-Recherche für die Lücken mit Belegprüfung und Fortschrittsseite (Stufe 5). **Erste
    Fassung in 0.9.0** (SearXNG, Datenblatt laden, Hersteller und Beschreibung mit Beleg,
-   Fortschritt und Abbrechen); PDF-Text wird noch nicht gelesen, siehe „Stand“.
+   Fortschritt und Abbrechen); seit 0.9.1 liest sie das Datenblatt, siehe „Stand“.
 6. Foto und Screenshot als Eingabe; am Handy über die Kamera (Dateifeld, geht ohne HTTPS),
    dazu der Barcode auf der Händlertüte.
 7. MCP-Server (bisher Phase 4), damit LM Studio Bionic und spätere Assistenten dieselben
@@ -393,10 +393,11 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
   Neustart, oder wenn ein anderes Programm einen Vorschlag angelegt hat). Eine Sperrdatei
   `.in-arbeit` im Ordner des Vorschlags verhindert, dass zwei Prozesse ihn zugleich
   bearbeiten; ist sie älter als 30 Minuten, gilt die Bearbeitung als abgebrochen und beginnt
-  neu. Die Stufen sind eine Liste (`drafts.STAGES`); Mouser, KiCad und KI kommen dort dazu.
+  neu. Die Stufen sind eine Liste (`drafts.STAGES`): Eingabe, KI (Suchbegriffe), Mouser,
+  Recherche, KI (Vorausfüllen); KiCad kommt dort dazu.
   Die CLI (`lager draft new`) bereitet sofort vor und wartet darauf.
-- **Bisher schlägt das Programm nur die Bezeichnung aus der Eingabe vor** (Stufe 1, nur
-  Leerzeichen aufgeräumt). Seite und Eingabekasten sagen das ausdrücklich.
+- **Stufe 1 schlägt die Bezeichnung aus der Eingabe vor** (nur Leerzeichen aufgeräumt); die
+  späteren Stufen ersetzen und ergänzen sie (siehe die folgenden „Stand“-Abschnitte).
 - **Datei `draft.yaml`** (Schema 1, sprachneutral, Beispiel):
 
   ```yaml
@@ -425,6 +426,15 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
     description: N-Kanal-MOSFET
     confidence: high             # high | medium | low (Selbsteinschätzung)
     note: ''                     # z. B. „Die KI ist nicht eingerichtet …“
+  mouser:                        # Suche bei Mouser (ab 0.10.0, D35)
+    terms: [irlz44 mosfet to220, irlz44, to220, IRLZ44N]   # womit genau gesucht wurde
+    match: choice                # exact = übernommen | choice = Auswahlliste | chosen = von Lukas gewählt | none
+    selected: ''                 # Mouser-Nummer des übernommenen Treffers
+    candidates: [{number: IRLZ44NPBF, mouser_number: 942-IRLZ44NPBF, manufacturer: Infineon Technologies,
+                  description: …, category: MOSFETs, url: …, datasheet_url: …, exact: true}]
+    total: 82                    # Treffer der Stichwortsuche insgesamt
+    datasheet: null              # {url, file}, wenn das Datenblatt von Mouser geladen wurde
+    note: ''                     # z. B. „Mouser ist nicht eingerichtet …“
   research:                      # Recherche im Netz (ab 0.9.0, D32)
     queries: [IRLZ44N datasheet, irlz44 mosfet to220]
     hits: [{url: …, title: …}]   # Suchtreffer von SearXNG
@@ -437,12 +447,62 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
 
   Menge und Lagerfach stehen bewusst nicht darin: Die trägt nur Lukas ein. Beim Lesen wird
   bereinigt: unbekannte Herkunftsarten zählen nicht, ein Link wird nur bei `http(s)` zum Link.
-- **Zugänge:** Seite (siehe oben), CLI `lager draft new | list | show | save | discard` und API
-  `GET/POST /api/v1/drafts`, `GET/DELETE /api/v1/drafts/{id}`. Speichern gibt es nur auf der
+- **Zugänge:** Seite (siehe oben), CLI `lager draft new | list | show | pick | save | discard`
+  und API `GET/POST /api/v1/drafts`, `GET/DELETE /api/v1/drafts/{id}`,
+  `POST /api/v1/drafts/{id}/mouser` (Treffer übernehmen). Speichern gibt es nur auf der
   Seite und in der CLI, bewusst nicht über die API (Grundsatz 1, D26).
-- **Offen für Schritt 2:** ob die Herkunft beim gespeicherten Bauteil erhalten bleibt (z. B.
+- **Weiter offen:** ob die Herkunft beim gespeicherten Bauteil erhalten bleibt (z. B.
   Datenblatt-Link und Händler-Nummer in der `part.yaml`). Heute verschwindet `draft.yaml` beim
   Speichern.
+
+**Stand: Mouser (Schritt 2, 0.10.0, D35, Auftrag von Lukas vom 2026-12-23)**
+
+- **Wo:** `mouser.py`, Stufe nach den Suchbegriffen der KI und vor der Recherche. Schlüssel
+  aus `mouser.api_key` in der lokalen `config.yaml`; ohne Schlüssel wird Mouser mit einem
+  Hinweis übersprungen. Die Seite „KI und Websuche“ zeigt nur, ob ein Schlüssel eingetragen
+  ist; ansehen oder ändern lässt er sich dort nicht.
+- **Genauer Treffer:** Gesucht wird die genaue Bestellnummer mit der Eingabe und mit ihren
+  Wörtern, die wie eine Bestellnummer aussehen (mit Ziffer, ab 4 Zeichen; `NE555P dip8` →
+  `NE555P`). Hat genau ein Teil diese Nummer, wird es übernommen: Bezeichnung, Hersteller und
+  Beschreibung mit der Herkunft „von Mouser“ und Link zur Produktseite, dazu das Datenblatt
+  (PDF von Mouser in den Vorschlag, Herkunft „von Mouser“). Dasselbe Teil in anderer
+  Verpackung zählt einmal. Die bisherige Bezeichnung bleibt als Alias.
+- **Ein Suchbegriff der KI wählt nie von selbst.** Passt die Bestellnummer nur zu einem
+  Suchbegriff der KI (Eingabe `irlz44n`, KI nennt `IRLZ44NPBF`), steht das Teil oben in der
+  Auswahlliste („Bestellnummer passt genau“), übernommen wird es erst durch Antippen. Grund:
+  Die KI könnte eine andere Variante genannt haben (anderes Gehäuse), und „von Mouser“ sähe
+  dann verlässlicher aus, als es ist. Das weicht bewusst von der Folgerung vom 2026-12-04 ab
+  („genaue Suche mit den Suchbegriffen der KI“ wählt vor) und lässt sich leicht umstellen.
+- **Auswahlliste:** genaue Treffer zu Suchbegriffen der KI, dahinter Treffer der
+  Stichwortsuche (bis 8). Weil die Stichwortsuche unscharf ist, bleiben nur Treffer, in deren
+  Bestellnummer oder Beschreibung ein Suchbegriff als Ganzes vorkommt: `bc525` findet so
+  weder das Relais 3SBC5251K1 noch das Kabel TOBC5-25-BLK. Auch nach einem genauen Treffer
+  stehen ähnliche Teile darunter, falls ein anderes gemeint war (`irlz44` ist bei Mouser
+  genau ein altes Teil von Vishay; darunter stehen IRLZ44NPBF und die anderen).
+- **Übernehmen:** „Übernehmen“ auf der Seite „Vorschlag prüfen“, `lager draft pick <ID>
+  <Nummer>` oder `POST /api/v1/drafts/{id}/mouser`. Bezeichnung, Hersteller und Beschreibung
+  kommen dann von Mouser (auch über Werte der KI oder der Recherche hinweg: Lukas hat das
+  Teil bestimmt); das Datenblatt wird geladen, wenn der Vorschlag noch kein PDF hat. Die
+  Liste bleibt stehen, umentscheiden geht. Gespeichert wird damit nichts.
+- **Module, No-Name-Ware, Standardbauteile** (Einordnung der KI): nur die genaue Suche mit
+  der Eingabe. Mouser führt sie meist nicht und lieferte sonst fremde Treffer (HW-130:
+  Steckverbinder). Sie gehen an die Recherche.
+- **Zusammenspiel:** Die Recherche füllt nur die Lücken. Hat Mouser Hersteller, Beschreibung
+  und Datenblatt geliefert, entfällt sie ganz; fehlt nur das Datenblatt, sucht sie es und
+  liest nichts. Die KI überschreibt Werte von Mouser nicht und erfährt beim Vorausfüllen, was
+  von Mouser kommt (auch die Kategorie dort, als Hilfe für die Kategorie im Lager).
+- **Fehler halten nichts auf:** Ist Mouser nicht erreichbar, lehnt es den Schlüssel ab oder
+  meldet zu viele Anfragen, steht das als Hinweis im Vorschlag; die übrigen Stufen laufen
+  weiter. Eine abgebrochene Verbindung wird einmal wiederholt. Der Schlüssel steht in der
+  Adresse der Anfrage; deshalb nennt keine Fehlermeldung die Adresse.
+- **Aufwand:** je Vorschlag 2 bis 6 Anfragen (Grenze von Mouser: 30 je Minute, 1000 am Tag).
+- **Bewusst nicht dabei:** Bilder der Treffer (das Handy müsste sie bei Mouser abrufen;
+  der Link „Seite bei Mouser“ zeigt sie), Preise und Bestand (ändern sich laufend),
+  Kennwerte als Felder.
+- **Nebenbei:** Ein PDF, dessen Text nur aus Zeichennamen besteht („/G72/G69 …“, beim
+  Datenblatt des IRLZ44N von Mouser gesehen), zählt als nicht lesbar; die Warnungen von
+  `pypdf` zu Schriften sind abgeschaltet.
+- **Echter Lauf am 2026-12-23:** siehe „Mouser“ am Ende dieses Abschnitts.
 
 **Stand: Hinweise der KI (Schritt 3, 0.9.0, D30)**
 
@@ -577,7 +637,7 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
 
 | Quelle | Zugang | Eignung |
 |---|---|---|
-| Mouser Search API | kostenloser Schlüssel, 30 Aufrufe/min | Schlüssel funktioniert seit 2026-12-04; Stichwortsuche unscharf, genaue Suche nur mit voller Bestellnummer |
+| Mouser Search API | kostenloser Schlüssel, 30 Aufrufe/min | **angebunden seit 0.10.0** (D35); Stichwortsuche unscharf, genaue Suche nur mit voller Bestellnummer; Beschreibungen und Kategorien kommen auf Deutsch |
 | DigiKey Product Information API v4 | kostenlos auf developer.digikey.com, OAuth2 (Client-ID und -Secret), Grenzen je Minute und Tag | sehr gute Kennwerte und Datenblatt-Links; erste Wahl neben Mouser |
 | TME API (Polen, EU) | kostenlose Anmeldung auf developers.tme.eu, Token, Testumgebung | Suche, technische Parameter, Datenblätter; Händler in der EU |
 | Farnell/element14 Product Search API | kostenloser Schlüssel über partner.element14.com | Suche und Datenblatt-Links; Grenzen erst nach Anmeldung sichtbar |
@@ -585,8 +645,8 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
 | LCSC/JLCPCB | keine offizielle Such-Schnittstelle | später für KiCad-Dateien (`easyeda2kicad`, nur privat) |
 | Websuche für Stufe 5 | SearXNG auf eigenem Rechner (ohne Schlüssel) oder Brave Search API (5 $ Guthaben im Monat, Kreditkarte nötig) | **SearXNG gewählt** (Lukas, 2026-11-27); nötig für No-Name-Teile |
 
-Vorschlag: Schlüssel bei DigiKey und TME beantragen (beide kostenlos), Mouser bleibt dabei,
-wenn er freigegeben wird. Jede Quelle wird eine eigene Stufe mit eigener Herkunft („von
+Vorschlag: Schlüssel bei DigiKey und TME beantragen (beide kostenlos), Mouser bleibt dabei.
+Jede Quelle wird eine eigene Stufe mit eigener Herkunft („von
 DigiKey“); was keine Quelle kennt, recherchiert Stufe 5. Grenzen und Bedingungen stehen erst
 nach der Anmeldung verbindlich fest und sind vor dem Anbinden zu prüfen. DigiKey: später,
 Lukas bekommt gerade keinen Schlüssel (2026-11-27).
@@ -681,6 +741,82 @@ wählen; vorausgewählt wird nur ein Treffer, dessen Bestellnummer genau passt (
 den Suchbegriffen der KI). Sonst eine Auswahlliste zum Antippen, und No-Name-Teile wie HW-130
 gehen an die Recherche. Viele Treffer haben keinen Datenblatt-Link; dann bleibt das Datenblatt
 Aufgabe der Recherche.
+
+**Echter Lauf der Mouser-Stufe am 2026-12-23** (0.10.0, Schlüssel aus der lokalen
+`config.yaml`). Nur die Suche, mit angenommenen Suchbegriffen der KI:
+
+| Eingabe | Ergebnis | Liste |
+|---|---|---|
+| `irlz44` | übernommen: IRLZ44 (Vishay / Siliconix, ein altes Teil mit genau dieser Nummer) | darunter sechs ähnliche, auch IRLZ44NPBF |
+| `IRLZ44N` | Auswahlliste | IRLZ44NPBF (genau, über den Suchbegriff der KI) |
+| `IRLZ44NPBF` | übernommen: Infineon, mit Datenblatt | – |
+| `pico h` | Auswahlliste | SC0917 (genau, über den Suchbegriff der KI) |
+| `bc525` | kein passendes Teil (die zwei fremden Treffer fallen durch den Filter) | – |
+| `lm317` | Auswahlliste | LM317T von ST, onsemi und TI, dahinter fünf Varianten |
+| `HW-130` (Modul) | kein Teil, eine Anfrage | – |
+| `TP4056` | Auswahlliste | nur ein Entwicklungsmodul von DFRobot (der Chip selbst ist nicht im Sortiment) |
+| `NE555P dip8` | übernommen: NE555P (Texas Instruments), ohne Datenblatt bei Mouser | zwei Varianten |
+
+Ganzer Durchlauf mit Muse Glimmer (geladen), Mouser und SearXNG im Wegwerf-Lager
+(`tools/demo_server.py --ki`):
+
+| Eingabe | Dauer | Was herauskam |
+|---|---|---|
+| `IRLZ44NPBF` | 1 min 28 s | Bezeichnung, Hersteller, Beschreibung und Datenblatt von Mouser; Recherche entfällt; die KI ergänzt Kategorie `mosfets`, einen Alias und Notizen |
+| `irlz44n mosfet` | 5 min | Auswahlliste mit IRLZ44NPBF; Recherche lädt das Datenblatt von Infineon und belegt Hersteller und Beschreibung daraus; die KI schlägt die Bezeichnung IRLZ44N vor |
+| `HW-130 Motor Shield` | 3 min 13 s | Mouser nur genau gesucht, nichts gefunden; Beschreibung aus dem Netz belegt; Kategorie `microcontroller` / `Shields` von der KI |
+
+Ein genauer Treffer bei Mouser spart also die Recherche und damit rund drei Minuten. Das
+Datenblatt des IRLZ44N von Mouser ist ein PDF, dessen Text sich nicht lesen lässt (nur
+Zeichennamen); die Notizen der KI stammen in diesem Fall aus ihrem Wissen, nicht aus dem
+Datenblatt.
+
+**Entwurf: Foto als Eingabe (Schritt 6, Wunsch von Lukas vom 2026-12-23, noch nicht gebaut)**
+
+Lukas' Wunsch: ein Knopf im Lager, der die Kamera öffnet; auslösen, bestätigen, und der
+Vorschlag entsteht von selbst: Die KI macht aus dem Foto den Suchbegriff, danach läuft alles
+wie bisher. So ließe es sich bauen:
+
+1. **Knopf:** ein Kamera-Symbol in der Kopfzeile neben dem Plus (auf jeder Seite erreichbar)
+   und im Kasten „Automatisch ergänzen“ auf `/neu`. Dahinter steht ein Dateifeld
+   `<input type="file" accept="image/*" capture="environment">`. Am Handy öffnet es die
+   Kamera-App des Telefons (Rückkamera). Auslösen und „OK“ bzw. „Foto benutzen“ gehören zur
+   Kamera-App: Das ist die Bestätigung. Danach schickt die Seite das Foto von selbst ab. Das
+   geht ohne HTTPS (anders als eine Kamera-Vorschau in der Seite, s. §7 „Mobile App = Web-Oberfläche“). Am PC öffnet
+   derselbe Knopf die Dateiauswahl: So gehen auch Screenshots einer Shop-Seite (Grundsatz 6).
+2. **Verkleinern im Browser:** Die Seite rechnet das Foto vor dem Senden auf höchstens
+   1600 Pixel Kantenlänge herunter (JPEG). Das spart Zeit im WLAN und beim Modell, entfernt
+   nebenbei die Angaben in der Bilddatei (Ort, Gerät) und braucht kein neues Paket auf dem
+   Server. Ohne JavaScript wird das Original geschickt (Grenze etwa 15 MB).
+3. **Vorschlag:** `POST /neu/foto` legt einen Vorschlag ohne Eingabe an, das Foto liegt in
+   seinem Ordner (`images/foto.jpg`). Die Seite kommt sofort zurück („Foto wird ausgewertet“),
+   das nächste Bauteil kann gleich fotografiert werden; alles Weitere macht der Arbeiter.
+4. **Neue Stufe ganz vorn** (`photo.py`): Die KI bekommt das Foto und liest den Aufdruck auf
+   dem Bauteil oder das Etikett der Händlertüte. Antwort nach Schema: `gelesen` (wörtlich, was
+   auf dem Foto steht), `suchbegriff`, `art`, `sicherheit`. Der Suchbegriff wird zur Eingabe
+   des Vorschlags; ab da laufen die Stufen wie heute (Suchbegriffe, Mouser, Recherche,
+   Vorausfüllen). Die Bezeichnung trägt die Herkunft „von der KI aus dem Foto gelesen – bitte
+   prüfen“ (Warnfarbe, neue Herkunftsart `photo`). `llm.py` bekommt dafür die Übergabe von
+   Bildern (wie im Probelauf, Aufgabe D, die alle drei Modelle gelöst haben).
+5. **Prüfseite:** zeigt das Foto, den gelesenen Text und den Suchbegriff. Ein Feld „Eingabe
+   ändern und neu suchen“ startet die Stufen mit einem berichtigten Begriff neu (auch nützlich,
+   wenn sich Lukas vertippt hat). Erkennt die KI nichts, ist der Vorschlag trotzdem fertig, mit
+   dem Hinweis „Auf dem Foto war keine Beschriftung zu erkennen“ und diesem Feld.
+6. **Beim Speichern** kommt das Foto wie jede Datei des Vorschlags in den Ordner des Bauteils
+   (`images/`); CLI: `lager draft new --foto <Datei>`; API: `POST /api/v1/drafts/photo`.
+
+Grenzen, die sich schon absehen lassen: Lasergravur auf kleinen Gehäusen (SOT-23, SMD-Codes)
+ist auf einem Handyfoto oft nicht lesbar, und ein SMD-Code ist keine Bestellnummer. Am
+verlässlichsten ist das Etikett der Händlertüte (dort steht die Bestellnummer gedruckt). Den
+Strichcode auf der Tüte liest das Modell nicht; das wäre ein eigener Schritt mit einem
+zusätzlichen Paket. Das gewählte Modell muss Bilder lesen können (Muse Glimmer und Gemma
+können es; die Seite „KI und Websuche“ zeigt es an). Dauer: ein KI-Schritt mehr, etwa 20 bis
+40 Sekunden.
+
+Offen, von Lukas zu entscheiden: (a) Knopf in der Kopfzeile, auf `/neu` oder beides;
+(b) ob das Foto beim Bauteil bleiben soll; (c) ein Foto je Vorschlag oder mehrere (Bauteil
+und Tüte); (d) ob das Verkleinern im Browser recht ist (sonst bräuchte der Server das Paket
+Pillow).
 
 ## 7. Architektur (Zielbild)
 
@@ -892,7 +1028,7 @@ beliebigen SQLite-Browser vollständig lesen und sinnvoll bearbeiten lassen.
 | 3a | QR-Etiketten: erzeugen, auf A4 drucken, mit dem Handy lesen; Adresse als Name statt IP | ✅ Seite `/etiketten`, QR-Code auf der Bauteilseite, `lager qr url`, `lager qr make` (§6c). Von Lukas geprüft (2026-11-13): Das Handy liest den Code und öffnet das Bauteil |
 | – | Verwalten (Wünsche aus dem ersten größeren Test, 2026-11-14) | ✅ Bezeichnungen mit Leerzeichen und Kleinbuchstaben, Unterkategorien, Umbenennen, Verschieben, Bauteile und Dateien löschen (Papierkorb), Hochladen gleich nach der Auswahl mit Fortschritt, Ordner-Auswahlfenster für den Lager-Ordner (§6b, §7) |
 | – | Rückmeldung zu 0.6.0 (2026-11-26) | ✅ Bauteilseite mit drei eigenen Knöpfen (Bearbeiten, Umbenennen, Löschen) und eigenen Seiten, Papierkorb als Seite mit Wiederherstellen, `config.yaml` nur noch lokal mit Vorlage `config.example.yaml` (0.7.0) |
-| A | Automatisch ergänzen: Vorschlag aus Mouser, KiCad-Bibliothek und lokaler KI-Recherche, Prüfseite, Foto als Eingabe (§6d) | in Arbeit: Schritt 0 Modelle getestet (2026-11-27); Schritt 1 Grundgerüst „Vorschlag“ ✅ (0.8.0); Schritt 3 Hinweise der KI mit Modellauswahl ✅ (0.9.0); Schritt 5 Recherche über SearXNG ✅ (0.9.0–0.9.2, SearXNG in Betrieb); KI füllt vor ✅ (0.9.2); Schritt 2 Mouser: Schlüssel funktioniert (2026-12-04), Stufe noch nicht gebaut; DigiKey später |
+| A | Automatisch ergänzen: Vorschlag aus Mouser, KiCad-Bibliothek und lokaler KI-Recherche, Prüfseite, Foto als Eingabe (§6d) | in Arbeit: Schritt 0 Modelle getestet (2026-11-27); Schritt 1 Grundgerüst „Vorschlag“ ✅ (0.8.0); Schritt 2 Mouser ✅ (0.10.0, mit echtem Schlüssel geprüft; DigiKey später); Schritt 3 Hinweise der KI mit Modellauswahl ✅ (0.9.0); Schritt 5 Recherche über SearXNG ✅ (0.9.0–0.9.2, SearXNG in Betrieb); KI füllt vor ✅ (0.9.2); als Nächstes Schritt 6 Foto als Eingabe (Wunsch von Lukas, 2026-12-23) |
 | 3b | HTTPS mit Kamera-Scanner in der Seite und Startbildschirm (PWA) | offen |
 | 4 | MCP-Server für die Datenpflege durch lokale Agenten | geht in Schritt 7 von §6d auf |
 | 5 | Mengen ein- und ausbuchen mit Verlauf (`movements`) | offen |
@@ -966,3 +1102,4 @@ Symbole erscheinen direkt in KiCad.
 | D32 | 2026-11-27 | Recherche im Netz über eine eigene SearXNG (Wunsch von Lukas): KI wählt nur Nummern aus der Trefferliste, Datenblatt als PDF in den Vorschlag, Werte nur mit Belegprüfung ohne KI, keine Abrufe ins eigene Netz, Fortschritt und Abbrechen. DigiKey später |
 | D33 | 2026-11-29 | SearXNG läuft mit Docker auf Lukas' PC (nur 127.0.0.1:8888, Schlüssel lokal in `.env`); Einrichtung von WSL und Docker Desktop macht Lukas selbst. PDF-Leser `pypdf`: die Recherche liest das Datenblatt zuerst. Entscheidung von Lukas |
 | D34 | 2026-11-29 | Die KI füllt Bezeichnung, Kategorie, Unterkategorie, Beschreibung, Hersteller und Aliase vor (Herkunft „Vorschlag der KI“, ohne Beleg, Warnfarbe); belegte Werte und Schnittstellen haben Vorrang. Notizen frei formuliert (technische Daten, Funktionsweise) mit Vermerk „KI-Zusammenfassung, ohne Gewähr“: einzige Ausnahme von „Nichts erfinden“. Festlegung von Lukas |
+| D35 | 2026-12-23 | Mouser als Stufe zwischen den Suchbegriffen der KI und der Recherche (Auftrag von Lukas). Übernommen wird von selbst nur ein Teil, dessen Bestellnummer genau der Eingabe entspricht; ein Suchbegriff der KI oder die Stichwortsuche ergeben nur eine Auswahlliste, aus der Lukas einen Treffer übernimmt (gefiltert auf Treffer, in denen ein Suchbegriff als Ganzes vorkommt). Module und Standardbauteile werden nur genau gesucht. Die Recherche füllt danach nur die Lücken. Fehler bei Mouser halten einen Vorschlag nicht auf. Ohne Bilder, Preise und Bestand. Abweichung von der Folgerung vom 2026-12-04 (KI-Suchbegriff wählt vor): Vorschlag von Claude, Lukas kann sie umstellen lassen (s. §6d „Stand: Mouser“) |
