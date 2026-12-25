@@ -47,6 +47,8 @@ body {
 }
 a { color: var(--accent); }
 main, .top, footer { max-width: 720px; margin: 0 auto; padding: 0 16px; }
+/* Ohne Fußteil (alle Seiten außer der Startseite) endet die Seite nicht direkt am Rand. */
+main { padding-bottom: 32px; }
 
 .top {
   position: sticky; top: 0; z-index: 1;
@@ -195,9 +197,14 @@ button.chip:active { background: var(--bg); }
 .photo-tray .suggest-actions { flex-wrap: nowrap; gap: 8px; }
 .photo-tray button { padding-left: 14px; padding-right: 14px; white-space: nowrap; }
 .photo-tray .photo-cancel { margin-left: auto; padding-left: 12px; padding-right: 12px; }
-/* „Erneut vorbereiten“ und „… ohne Mouser“ nebeneinander; am Handy untereinander. */
-.again { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.again form { margin: 0; }
+/* Knopfzeile am Ende der Prüfseite: speichern, verwerfen, erneut vorbereiten, ohne Mouser.
+   Am PC eine Zeile, am Handy bricht sie um. */
+.draft-actions {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  margin: 24px 0 8px; padding-top: 16px; border-top: 1px solid var(--line);
+}
+.draft-actions form { margin: 0; }
+.draft-actions button { padding-left: 12px; padding-right: 12px; white-space: nowrap; }
 /* Mit Fotos in der Ablage weicht das Textformular: kompakt auf dem Handy. */
 .suggest.has-photos .text-form { display: none; }
 .photo-tray[hidden] { display: none; }
@@ -208,8 +215,6 @@ button.chip:active { background: var(--bg); }
   display: block; width: 96px; height: 96px; object-fit: cover;
   border: 1px solid var(--line); border-radius: var(--radius);
 }
-.retry { margin: 10px 0 4px; }
-.retry summary { cursor: pointer; padding: 8px 0; color: var(--accent); }
 /* Auswahlliste von Mouser: links das Teil, rechts „Übernehmen“. */
 .candidates { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .candidate {

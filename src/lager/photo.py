@@ -31,7 +31,7 @@ MAX_PHOTOS = 4
 MAX_BYTES = 15 * 1024 * 1024
 MAX_TERM_LENGTH = 200  # wie drafts.MAX_INPUT_LENGTH
 NO_AI = "Ohne KI lässt sich das Foto nicht auswerten (config.yaml, Abschnitt llm)."
-NOTHING_READ = "Auf den Fotos war keine Bezeichnung zu erkennen. Du kannst den Suchbegriff unten selbst eingeben."
+NOTHING_READ = "Auf den Fotos war keine Bezeichnung zu erkennen. Du kannst den Suchbegriff unter „Erneut vorbereiten“ selbst eingeben."
 MISSING = "Die Fotos des Vorschlags fehlen."
 
 SYSTEM = """Du hilfst, elektronische Bauteile in einem privaten Lager zu erfassen.

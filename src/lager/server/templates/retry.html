@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Erneut vorbereiten – Lager{% endblock %}
+{% block main %}
+  {% import "_icons.html" as icons %}
+  {# Zwischenschritt der Knöpfe „Erneut vorbereiten“ und „ohne Mouser“ auf der Prüfseite:
+     Hier lässt sich der Suchbegriff ändern, bevor die Vorbereitung noch einmal läuft. #}
+  {% set fotos = entwurf.photo.files | length if entwurf.photo and entwurf.photo.files else 0 %}
+  <article class="detail">
+    <h1>Erneut vorbereiten{% if mouser == "ohne" %} ohne Mouser{% elif mouser == "mit" %} mit Mouser{% endif %}</h1>
+    {% if schreibschutz %}
+    <p class="empty">Der Schreibschutz ist aktiv. <a href="/anmelden">Anmelden</a>, um Vorschläge erneut vorzubereiten.</p>
+    {% else %}
+    <form action="/vorschlag/{{ entwurf.id }}/erneut" method="post" class="stack">
+      <input type="hidden" name="mouser" value="{{ mouser }}">
+      <label for="eingabe">Suchbegriff</label>
+      <input id="eingabe" type="text" name="eingabe" value="{{ eingabe }}" maxlength="200"{% if not fotos %} required{% endif %}
+             autocomplete="off" autocapitalize="off" spellcheck="false">
+      <p class="hint">
+        {% if mouser == "ohne" %}Recherche und KI füllen alle Felder, Mouser wird nicht gefragt.{% endif %}
+        {% if mouser %}
+        Es entsteht ein neuer Vorschlag, der jetzige wandert in den Papierkorb.
+        {% else %}
+        Bleibt der Suchbegriff, wie er ist, laufen die Schritte am selben Vorschlag noch einmal.
+        Mit einem anderen entsteht ein neuer Vorschlag, der jetzige wandert in den Papierkorb.
+        {% endif %}
+        {% if fotos and mouser %}
+        Bleibt der Suchbegriff{% if not entwurf.input %} leer{% else %}, wie er ist{% endif %}, liest die KI {{ "das Foto" if fotos == 1 else "die Fotos" }} noch einmal.
+        {% elif fotos and not entwurf.input %}
+        Bleibt der Suchbegriff leer, liest die KI {{ "das Foto" if fotos == 1 else "die Fotos" }} noch einmal.
+        {% endif %}
+        {% if entwurf.location %}Das Lagerfach „{{ entwurf.location }}“ bleibt.{% endif %}
+      </p>
+      <div class="buttons">
+        <button type="submit" class="with-icon">{{ icons.refresh() }}<span>Erneut vorbereiten</span></button>
+        <a class="quiet-link" href="/vorschlag/{{ entwurf.id }}">Abbrechen</a>
+      </div>
+    </form>
+    {% endif %}
+  </article>
+{% endblock %}

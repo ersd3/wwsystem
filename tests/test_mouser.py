@@ -698,15 +698,25 @@ def test_erneut_vorbereiten_ohne_mouser_auf_der_seite(server, lager_voll, shop):
     app.state.worker.run_once()
     (old,) = drafts.entries(lager_voll)
     page = client.get(f"/vorschlag/{old.id}").text
-    # Zwei Knöpfe nebeneinander; das Häkchen bei „Neu suchen“ gibt es nicht mehr.
+    # Zwei Knöpfe nebeneinander; beide führen erst zur Seite mit dem Suchbegriff.
     assert ">Erneut vorbereiten</button>" in page
     assert 'aria-label="Erneut vorbereiten ohne Mouser">ohne Mouser</button>' in page
     assert '<input type="hidden" name="mouser" value="ohne">' in page
     assert 'name="ohne_mouser"' not in page
-    assert "Falscher Suchbegriff? Mit einem anderen neu suchen" in page
-    assert "das Lagerfach „A-03-2“ bleibt" in page
+    assert "Falscher Suchbegriff?" not in page and "Neu suchen" not in page
+    assert f'<form action="/vorschlag/{old.id}/erneut" method="post">' not in page
 
-    again = client.post(f"/vorschlag/{old.id}/erneut", data={"mouser": "ohne"}, follow_redirects=False)
+    step = client.get(f"/vorschlag/{old.id}/erneut", params={"mouser": "ohne"}).text
+    assert "<h1>Erneut vorbereiten ohne Mouser</h1>" in step
+    assert 'name="eingabe" value="IRLZ44NPBF"' in step and '<input type="hidden" name="mouser" value="ohne">' in step
+    assert "Mouser wird nicht gefragt" in step and "Das Lagerfach „A-03-2“ bleibt." in step
+    assert f'href="/vorschlag/{old.id}">Abbrechen</a>' in step
+    plain = client.get(f"/vorschlag/{old.id}/erneut").text
+    assert "<h1>Erneut vorbereiten</h1>" in plain and '<input type="hidden" name="mouser" value="">' in plain
+    assert "laufen die Schritte am selben Vorschlag noch einmal" in plain
+    assert drafts.entries(lager_voll)[0].id == old.id  # Ansehen ändert nichts
+
+    again = client.post(f"/vorschlag/{old.id}/erneut", data={"mouser": "ohne", "eingabe": "IRLZ44NPBF"}, follow_redirects=False)
     (new,) = drafts.entries(lager_voll)
     assert new.id != old.id
     assert (again.status_code, again.headers["location"]) == (303, f"/vorschlag/{new.id}")
@@ -725,17 +735,65 @@ def test_erneut_vorbereiten_ohne_mouser_auf_der_seite(server, lager_voll, shop):
     assert third.id != new.id and third.skip == ()
     app.state.worker.run_once()
     assert drafts.load(lager_voll, third.id).mouser["match"] == "exact"
-    # Der einfache Knopf bleibt beim selben Vorschlag.
-    same = client.post(f"/vorschlag/{third.id}/erneut", follow_redirects=False)
+    # Der einfache Knopf bleibt beim selben Vorschlag, solange der Suchbegriff derselbe ist.
+    same = client.post(f"/vorschlag/{third.id}/erneut", data={"eingabe": " IRLZ44NPBF "}, follow_redirects=False)
     assert same.headers["location"] == f"/vorschlag/{third.id}"
     assert [d.id for d in drafts.entries(lager_voll)] == [third.id]
+
+
+def test_erneut_vorbereiten_mit_anderem_suchbegriff(server, lager_voll, shop):
+    app, client = server
+    shop.exact["irlz44npbf"] = [IRLZ44NPBF]
+    client.post("/neu/vorschlag", data={"eingabe": "IRLZ44", "lagerfach": "A-03-2"})
+    app.state.worker.run_once()
+    (old,) = drafts.entries(lager_voll)
+
+    # Einfacher Knopf, anderer Suchbegriff: neuer Vorschlag mit dieser Eingabe.
+    again = client.post(f"/vorschlag/{old.id}/erneut", data={"eingabe": "IRLZ44NPBF"}, follow_redirects=False)
+    (new,) = drafts.entries(lager_voll)
+    assert new.id != old.id
+    assert (again.status_code, again.headers["location"]) == (303, f"/vorschlag/{new.id}")
+    assert (new.input, new.skip, new.location, new.status) == ("IRLZ44NPBF", (), "A-03-2", "queued")
+    assert client.get(f"/vorschlag/{old.id}").status_code == 404  # der alte liegt im Papierkorb
+    app.state.worker.run_once()
+    assert drafts.load(lager_voll, new.id).mouser["match"] == "exact"
+
+    # „ohne Mouser“ mit anderem Suchbegriff: neuer Vorschlag, Mouser wird nicht gefragt.
+    asked = len(shop.calls)
+    client.post(f"/vorschlag/{new.id}/erneut", data={"mouser": "ohne", "eingabe": "IRLZ44N"})
+    (third,) = drafts.entries(lager_voll)
+    assert (third.input, third.skip, third.location) == ("IRLZ44N", ("mouser",), "A-03-2")
+    app.state.worker.run_once()
+    assert len(shop.calls) == asked
+    # Ein Vorschlag ohne Mouser bleibt ohne Mouser, wenn nur der Suchbegriff wechselt.
+    client.post(f"/vorschlag/{third.id}/erneut", data={"eingabe": "IRLZ44"})
+    (fourth,) = drafts.entries(lager_voll)
+    assert (fourth.input, fourth.skip) == ("IRLZ44", ("mouser",))
+    app.state.worker.run_once()
+
+    # Eine zu lange Eingabe: zurück zur Seite, nichts ändert sich.
+    long = client.post(f"/vorschlag/{fourth.id}/erneut", data={"eingabe": "x" * 201})
+    assert long.status_code == 400 and "Die Eingabe ist zu lang" in long.text
+    assert "<h1>Erneut vorbereiten</h1>" in long.text
+    assert [d.id for d in drafts.entries(lager_voll)] == [fourth.id]
+    assert client.get("/vorschlag/20261127T091500Z/erneut").status_code == 404
+
+
+def test_erneut_vorbereiten_waehrend_der_vorbereitung(client, lager_voll):
+    client.post("/neu/vorschlag", data={"eingabe": "NE555"})
+    (draft,) = drafts.entries(lager_voll)
+    # Solange der Vorschlag wartet oder läuft, gibt es nichts zu wiederholen.
+    waiting = client.get(f"/vorschlag/{draft.id}/erneut", follow_redirects=False)
+    assert (waiting.status_code, waiting.headers["location"]) == (303, f"/vorschlag/{draft.id}")
 
 
 def test_ohne_schluessel_kein_knopf_ohne_mouser(client, app, lager_voll):
     client.post("/neu/vorschlag", data={"eingabe": "NE555"})
     app.state.worker.run_once()
     (draft,) = drafts.entries(lager_voll)
-    assert "ohne Mouser" not in client.get(f"/vorschlag/{draft.id}").text
+    page = client.get(f"/vorschlag/{draft.id}").text
+    # Den einfachen Knopf gibt es immer: Über ihn lässt sich der Suchbegriff ändern.
+    assert "ohne Mouser" not in page and ">Erneut vorbereiten</button>" in page
 
 
 def test_api_und_cli_ohne_mouser(server, lager_voll, shop, monkeypatch):

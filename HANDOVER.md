@@ -1,18 +1,18 @@
 # HANDOVER — Bauteile-Lagersystem „Lager“
 
-**Stand:** 2026-12-25, Version 0.16.0
+**Stand:** 2026-12-25, Version 0.17.0
 **Zuletzt bearbeitet von:** Claude Fable 5.2 (Claude Code), vorher Claude Opus 5.5
 **Vorgeschichte:** begonnen von einem lokalen LM-Studio-Agenten am 2026-11-11; die ganze Historie steht in Git.
 
 Dieses Dokument beschreibt den aktuellen Zustand. Regeln und Befehle in Kurzform stehen in
-[CLAUDE.md](CLAUDE.md), Konzept und Entscheidungen (D1–D42) in [KONZEPT.md](KONZEPT.md).
+[CLAUDE.md](CLAUDE.md), Konzept und Entscheidungen (D1–D43) in [KONZEPT.md](KONZEPT.md).
 
 ---
 
 ## 0. Einstieg für den nächsten Agenten
 
-**Stand in Git:** Alles bis Version 0.16.0 (Gemini als wählbare KI, vorhandenes Bauteil neu
-ergänzen) ist committet und auf `main` gepusht.
+**Stand in Git:** Alles bis Version 0.17.0 (Prüfseite entschlackt, Fußteil nur auf der
+Startseite) ist committet und auf `main` gepusht.
 **In Arbeit ist „Automatisch ergänzen“** (KONZEPT.md §6d, D25–D37). Fertig sind: das
 Grundgerüst „Vorschlag“ (Vorbereiten im Hintergrund), die Hinweise der KI mit Modellauswahl
 für alle (der Server lädt das Modell selbst, passend zum freien Grafikspeicher), Mouser als
@@ -32,7 +32,7 @@ git status --short
 .venv\Scripts\python.exe -m pytest tests -q
 ```
 
-- `pytest` muss 730 bestandene Tests melden. Wenn nicht, zuerst das klären.
+- `pytest` muss 733 bestandene Tests melden. Wenn nicht, zuerst das klären.
 - `git status` zeigt zwei Einträge, die **absichtlich nicht eingecheckt** sind und so bleiben,
   bis Lukas entscheidet (§10): `lager/categories.yaml` (geändert) und `lager/microcontroller/`
   (neu). Nicht committen, nicht zurücksetzen, nicht löschen. Die `config.yaml` taucht nicht
@@ -88,6 +88,7 @@ Lukas verwaltet privat eine große Sammlung elektronischer Bauteile. Das System 
 | A | Automatisch ergänzen (KONZEPT.md §6d): Vorschlag aus Mouser, KiCad-Bibliothek und lokaler KI-Recherche, Prüfseite | in Arbeit: Grundgerüst „Vorschlag“ (0.8.0, von Lukas ausprobiert, Wünsche umgesetzt), Hinweise der KI mit Modellauswahl (0.9.0, mit echtem Modell geprüft), Recherche über SearXNG und Vorausfüllen durch die KI (0.9.0–0.9.2, mit echten Diensten geprüft) Mouser (0.10.0, mit echtem Schlüssel geprüft) und Foto als Eingabe (0.11.0, mit echtem Modell und nachgebautem Etikett geprüft) fertig; offen: Probe am echten Handy, KiCad/3D, MCP (§9) |
 | – | Wünsche vom 2026-12-23 (0.11.0): Hinweis „gibt es schon im Lager“, größeres Notizen-Feld | fertig; von Lukas noch nicht ausprobiert |
 | – | Wünsche vom 2026-12-23 (0.12.0): Suche nach Lagerfach (Seite „Lagerfächer“, `?fach=`), Foto-Ablage ohne Wartezeit und kompakter | fertig; von Lukas benutzt (Anmerkungen vom 2026-12-25 betrafen anderes) |
+| – | Prüfseite entschlackt: Erklärkasten weg, Suchbegriff über „Erneut vorbereiten“ / „ohne Mouser“, alle Knöpfe in einer Zeile am Seitenende; Fußteil nur auf der Startseite (0.17.0, D43) | fertig, im Wegwerf-Lager bei 375 px geprüft; von Lukas noch nicht ausprobiert |
 | – | Vorhandenes Bauteil neu ergänzen: Knopf auf der Bauteilseite, Vorschlag, „Bauteil aktualisieren“ (0.16.0, D42) | fertig, mit echtem Mouser im Wegwerf-Lager geprüft; von Lukas noch nicht ausprobiert |
 | – | Gemini als wählbare KI, die lokale KI springt bei erreichtem Limit ein (0.15.0, D41) | gebaut; alle fünf KI-Aufgaben mit echtem Gemini geprüft (Schlüssel von Lukas, 2026-12-25); ein erreichtes Tageslimit und der Wechsel auf das echte LM Studio sind noch nicht geprüft. Eine Fassung mit Claude war gebaut und ist auf Lukas' Wunsch wieder entfernt |
 | – | Bauteilbild (0.14.0, D40): Bild in Trefferliste und Bauteilseite, Produktbild von Mouser, eigene Fotos, „Als Bild“ | fertig; von Lukas noch nicht ausprobiert |
@@ -121,7 +122,7 @@ lassen, (B) KiCad-Dateien als Bibliothek bereitstellen.
     nach und nennt den Ort des Papierkorbs. Die Seite „Bearbeiten“ ändert nur noch Angaben
     und Ort.
   - Papierkorb-Seite `/papierkorb` mit vollem Pfad, Wiederherstellen und „Im Explorer
-    öffnen“; Link im Fußbereich; die Meldung nach dem Löschen verlinkt darauf (D22). CLI:
+    öffnen“; Link im Fußbereich der Startseite; die Meldung nach dem Löschen verlinkt darauf (D22). CLI:
     `lager trash list/restore/open`, API: `/api/v1/trash`. Anlass: Lukas hat den Ordner
     `_papierkorb` nicht gefunden; er lag im Lager-Ordner, nicht im Projektordner.
   - Fehler behoben: Zwei Löschungen in derselben Sekunde landeten im selben Zeit-Ordner.
@@ -165,7 +166,7 @@ lassen, (B) KiCad-Dateien als Bibliothek bereitstellen.
     Hinweis. `tools/demo_server.py --ki` nutzt die KI aus der eigenen `config.yaml`.
   - Mouser zurückgestellt (Lukas, 2026-11-27); Alternativen recherchiert (KONZEPT.md §6d).
   - **Modellauswahl für alle (D31, Wunsch von Lukas):** Seite `/einstellungen/ki` „KI und
-    Websuche“ (Link im Fußbereich), `lager ai models | use | status`. `lmstudio.py` lädt das
+    Websuche“ (Link im Fußbereich der Startseite), `lager ai models | use | status`. `lmstudio.py` lädt das
     gewählte Modell selbst über `lms` mit einem Anteil nach dem freien Grafikspeicher und
     entlädt beim Wechsel das alte. Standard Muse Glimmer.
   - **Recherche im Netz über SearXNG (D32, Wunsch von Lukas), erste Fassung:** `websearch.py`
@@ -218,9 +219,9 @@ lassen, (B) KiCad-Dateien als Bibliothek bereitstellen.
     `drafts.create_from_photos` legt den Vorschlag an (Fotos unter
     `images/`), `photo.stage` läuft als erste Stufe: Die KI liest die Beschriftung und
     bildet die Eingabe (Herkunft `photo`). `llm.chat_json` nimmt dafür Bilder an.
-  - **Neu suchen:** `drafts.retry_with` (Seite, `lager draft retry`,
-    `POST /api/v1/drafts/<ID>/retry`): neuer Vorschlag mit berichtigtem Suchbegriff, Fotos
-    als Kopie dabei, der alte in den Papierkorb.
+  - **Neu suchen:** `drafts.retry_with` (Seite „Erneut vorbereiten“ mit geändertem
+    Suchbegriff, `lager draft retry`, `POST /api/v1/drafts/<ID>/retry`): neuer Vorschlag mit
+    berichtigtem Suchbegriff, Fotos als Kopie dabei, der alte in den Papierkorb.
   - **„Gibt es schon im Lager“ (D37):** `search.find_existing` und `existing_for`; Hinweis
     unter der Bezeichnung (`_existing.html`, beim Tippen über `/neu/vorhanden`), in der
     Liste der Vorschläge, nach „Vorschlag erstellen“, in `lager draft show`,
@@ -255,7 +256,7 @@ lassen, (B) KiCad-Dateien als Bibliothek bereitstellen.
     („Erneut vorbereiten“ + „ohne Mouser“, danach „Erneut mit Mouser“ + „ohne Mouser“);
     Route `POST /vorschlag/<ID>/erneut` mit Feld `mouser` = ohne/mit; `lager draft retry
     <ID> --ohne-mouser`; `POST /api/v1/drafts/<ID>/restart`. `retry_with` nimmt `skip`
-    ebenfalls (CLI und API), die Seite nutzt das nicht.
+    ebenfalls (CLI, API und seit 0.17.0 die Seite, wenn der Suchbegriff geändert wurde).
 - **0.14.0 (2026-12-25, Auftrag von Lukas, D40): Bauteilbild.** Geändert: `images.py` (neu),
   `search.py`, `websearch.py`, `mouser.py`, `drafts.py`, `photo.py`, `cli.py`,
   `server/app.py`, `server/schemas.py`, Vorlagen `part.html`, `_results.html`, `draft.html`,
@@ -290,6 +291,21 @@ lassen, (B) KiCad-Dateien als Bibliothek bereitstellen.
   - `tools/demo_server.py --gemini-ansicht`: die Seite mit Platzhalter-Schlüssel ansehen.
   - Vorher am selben Tag gebaut und auf Lukas' Wunsch entfernt: Claude (Anthropic) mit
     Kostenwächter. Davon steht nichts im Repository.
+- **0.17.0 (2026-12-25, Wunsch von Lukas, D43): Prüfseite entschlackt.** Geändert:
+  `server/app.py`, Vorlagen `draft.html`, `retry.html` (neu), `style.css`, `photo.py` und
+  `drafts.py` (nur Hinweistexte), `tests/test_drafts.py`, `test_mouser.py`, `test_photo.py`, Doku.
+  - Erklärkasten und das aufklappbare „Falscher Suchbegriff?“ sind entfernt; die Route
+    `POST /vorschlag/<ID>/eingabe` gibt es nicht mehr.
+  - Makro `erneut` in `draft.html`: Die Knöpfe sind jetzt GET-Formulare auf
+    `/vorschlag/<ID>/erneut[?mouser=ohne|mit]` (`_retry_page`, Vorlage `retry.html`).
+  - Knopfzeile `.draft-actions` am Ende der Prüfseite: speichern, verwerfen, erneut
+    vorbereiten, ohne Mouser. Der Speichern-Knopf steht außerhalb des Formulars und gehört
+    über `form="werte"` dazu (Enter in einem Feld speichert weiter).
+  - Fußteil: aus `base.html` nach `_footer.html` gezogen; nur `index.html` bindet ihn ein
+    (`{% block footer %}`). Test `test_fussteil_nur_auf_der_startseite` in `test_server.py`.
+  - `POST /vorschlag/<ID>/erneut` nimmt zusätzlich `eingabe`: geändert → `retry_with` (mit
+    `skip` je nach Knopf), sonst wie bisher `restart` oder `requeue`. Ohne `eingabe` (alte
+    Aufrufe) ändert sich nichts.
 - **0.16.0 (2026-12-25, Wunsch von Lukas, D42): vorhandenes Bauteil neu ergänzen.** Geändert:
   `drafts.py`, `cli.py`, `server/app.py`, `server/schemas.py`, Vorlagen `redo.html` (neu),
   `part.html`, `draft.html`, `_drafts.html`, `_icons.html`, `style.css`, `tests/test_revise.py`
@@ -620,7 +636,7 @@ config.yaml              Einstellungen dieses Rechners (nicht in Git, wird aus d
   `POST /einstellungen/lager-ordner`, `POST /einstellungen/ordner-waehlen`,
   `POST /papierkorb/oeffnen`, `POST /etiketten/adresse`, `POST /anmelden`, `POST /abmelden`,
   `POST /vorschlag/<ID>/mouser`, `POST /api/v1/drafts/<ID>/mouser`, `POST /neu/foto`,
-  `POST /vorschlag/<ID>/eingabe`, `POST /api/v1/drafts/photo`,
+  `POST /vorschlag/<ID>/erneut`, `POST /api/v1/drafts/photo`,
   `POST /api/v1/drafts/<ID>/retry`; lesend dazu `/neu/vorhanden` (Hinweis zum Nachladen) und
   `/api/v1/existing`,
   `POST /api/v1/{parts,parts/<teil>/files,categories,index/rebuild,trash/<id>/restore}`,
@@ -795,6 +811,12 @@ Was sich bewährt hat:
 - **Geprüft:** `pytest` → 625 Tests bestehen (darunter Mouser 52, Recherche 32, Fotos 35,
   „gibt es schon“ und Notizen 25, Lagerfächer 26). Das PDF-Lesen wird mit einem im Test
   erzeugten echten PDF geprüft.
+- **0.17.0 geprüft (2026-12-25):** `pytest` 733. Mit echtem Mouser (`--mouser`): Prüfseite
+  ohne Erklärkasten; Knopfzeile am Seitenende, am PC (1024 px) eine Zeile, bei 375 px zwei
+  Reihen; „Bauteil aktualisieren“ aus der Zeile speichert; Klick auf „ohne Mouser“ zeigt die
+  Seite mit dem Suchbegriff; mit „NE555P“ statt „NE555“ entstand ein neuer Vorschlag ohne
+  Mouser; Fußteil nur auf der Startseite. Kein Überlauf, keine Fehler im Server-Protokoll.
+  **Nicht geprüft:** mit Fotos und KI im Browser (nur in Tests); an Lukas' Lager.
 - **0.16.0 geprüft (2026-12-25):** `pytest` 730 (Neu ergänzen 20). Mit echtem Mouser
   (`--mouser`, 375 px): vier Knöpfe in zwei Reihen, Seite „neu ergänzen“, Prüfseite mit
   „bisher“-Kasten und „Bauteil aktualisieren“; IRLZ44N wurde zu IRLZ44NPBF mit Produktbild
@@ -966,6 +988,9 @@ man erkennt, dass er fertig ist.
    **Als Nächstes, nach Absprache mit Lukas:**
    - **Rückmeldung zur Foto-Funktion einarbeiten,** sobald Lukas sie am Handy benutzt hat
      (Zahl der Fotos, Lesbarkeit echter Bauteile, Ablage auf dem Handy).
+   - **Prüfseite entschlackt: fertig** (0.17.0, D43), siehe KONZEPT.md §6d „Stand: Prüfseite
+     entschlackt“. Lukas will weitere kleine Design-Entscheidungen angehen; offen ist z. B. die
+     lange Trefferliste von Mouser (bei „NE555“ rund 2000 px am Handy vor den Werten).
    - **Neu ergänzen: fertig** (0.16.0, D42), siehe KONZEPT.md §6d „Stand: vorhandenes Bauteil neu
      ergänzen“. Offen: Rückmeldung von Lukas (reichen die Möglichkeiten für ein anderes Bild?).
    - **Gemini als KI: gebaut** (0.15.0, D41), siehe KONZEPT.md §6d „Stand: Gemini“. Der

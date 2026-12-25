@@ -682,7 +682,7 @@ def restart(root: Path, draft_id: str, skip=()) -> Draft:
     elif old.input:
         raw, note = old.input, RETRY_NOTE if photos else ""
     else:
-        raise ValueError(photo.MISSING + " Bitte den Suchbegriff unten selbst eingeben.")
+        raise ValueError(photo.MISSING + " Bitte den Suchbegriff selbst eingeben.")
     new = _create(root, raw, photos, note, old.location, skip, old.target)
     discard(root, draft_id)
     return new

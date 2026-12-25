@@ -96,7 +96,7 @@ Auflösungsreihenfolge:
    **oder** darunter `kategorie/<...>/part.yaml` existiert (Struktur passt)
 
 Befehle: `lager init <pfad>`, `lager root set/unset/detect`, `lager status`.
-Im Web steht der Lager-Ordner im Fußbereich jeder Seite und lässt sich dort ändern (§7).
+Im Web steht der Lager-Ordner im Fußbereich der Startseite und lässt sich dort ändern (§7).
 
 **Echte Daten gehören nicht in den Projektordner.** Das Repository auf GitHub ist öffentlich,
 und der Ordner `lager/` im Projekt ist das Beispiel-Lager, das mit eingecheckt wird. Das
@@ -228,7 +228,7 @@ Drei Wege führen zum selben Ergebnis im Ordner: die CLI, die Web-Oberfläche un
 | In andere Kategorie oder Unterkategorie | `lager part move <Bezeichnung> -c <kategorie> -s <Unterkategorie>` | Seite „Bearbeiten“, Felder „Kategorie“ und „Unterkategorie“ |
 | Bauteil neu ergänzen lassen | `lager draft new --teil <Bezeichnung>`, dann `lager draft save <ID>` | Bauteilseite, Knopf „Neu ergänzen“; der Vorschlag wird geprüft und mit „Bauteil aktualisieren“ übernommen (§6d, D42) |
 | Bauteil löschen | `lager part remove <Bezeichnung>` | Bauteilseite, Knopf „Löschen“, dann Rückfrage „Ja, löschen“ |
-| Papierkorb ansehen | `lager trash list` | Link „Papierkorb“ unten auf jeder Seite |
+| Papierkorb ansehen | `lager trash list` | Link „Papierkorb“ unten auf der Startseite |
 | Aus dem Papierkorb zurückholen | `lager trash restore <ID>` | Seite „Papierkorb“, Knopf „Wiederherstellen“ |
 | Papierkorb im Explorer öffnen | `lager trash open` | Seite „Papierkorb“, Knopf „Im Explorer öffnen“ (nur am Server-PC) |
 
@@ -845,11 +845,12 @@ und mehr als ein Foto soll möglich sein.
   einem Hinweis. Ist die KI nicht erreichbar, steht der Vorschlag auf „Fehler“; „Erneut
   vorbereiten“ liest die Fotos noch einmal.
 - **Prüfseite:** Kasten „Foto“ mit Vorschaubildern (Antippen öffnet das Foto groß), dem
-  gelesenen Text, dem Suchbegriff und der Selbsteinschätzung der KI. Darunter „Falscher
-  Suchbegriff? Mit einem anderen neu suchen“ (bei leerem Suchbegriff aufgeklappt): Es entsteht
-  ein neuer Vorschlag mit der berichtigten Eingabe, die Fotos kommen als Kopie mit, der alte
-  wandert samt allem Geladenen in den Papierkorb (`drafts.retry_with`). Das gibt es bei jedem
-  Vorschlag, auch bei getippten.
+  gelesenen Text, dem Suchbegriff und der Selbsteinschätzung der KI. Ein falscher oder
+  fehlender Suchbegriff lässt sich berichtigen: Es entsteht ein neuer Vorschlag mit der
+  berichtigten Eingabe, die Fotos kommen als Kopie mit, der alte wandert samt allem Geladenen
+  in den Papierkorb (`drafts.retry_with`). Das gibt es bei jedem Vorschlag, auch bei
+  getippten. (Bis 0.16.0 als aufklappbares Formular „Falscher Suchbegriff?“, seit 0.17.0
+  über „Erneut vorbereiten“, siehe „Stand: Prüfseite entschlackt“.)
 - **Beim Speichern** kommen die Fotos wie jede Datei des Vorschlags in den Ordner des
   Bauteils (`images/`). Das passt zu Lukas' Wunsch für später, ein Bild je Bauteil zu haben
   (§10 „Ideen für später“, C).
@@ -869,6 +870,37 @@ und mehr als ein Foto soll möglich sein.
   Notizen: fertig nach 2 Minuten 30 Sekunden. Ein zweiter Vorschlag mit zwei Fotos wurde
   ebenso gelesen (35 Sekunden). Im Browser bei 375 px geprüft: Knopf, Vorschaubilder,
   Herunterzählen, zweites Foto, Weiterleitung, Prüfseite mit Foto und gelesenem Text.
+
+**Stand: Prüfseite entschlackt (0.17.0, D43, Wunsch von Lukas vom 2026-12-25)**
+
+Lukas: Auf „Vorschlag prüfen“ steht zu viel, das Prüfen fällt schwer.
+
+- **Der Erklärkasten ist weg** („Noch ist nichts gespeichert …“, „Gelb markierte Werte …“).
+  Woher ein Wert kommt, steht weiter unter jedem Feld.
+- **„Falscher Suchbegriff? Mit einem anderen neu suchen“ ist weg.** Der Suchbegriff lässt
+  sich jetzt über die Knöpfe „Erneut vorbereiten“ und „ohne Mouser“ ändern: Beide führen
+  auf eine kleine Seite (`GET /vorschlag/<ID>/erneut`, Vorlage `retry.html`) mit dem
+  Suchbegriff als Vorgabe; erst dort startet die Vorbereitung.
+- **Was der Start tut** (`POST /vorschlag/<ID>/erneut`, Felder `eingabe` und `mouser`):
+  anderer Suchbegriff → neuer Vorschlag mit dieser Eingabe (`drafts.retry_with`, Fotos und
+  Lagerfach kommen mit, mit oder ohne Mouser je nach Knopf); derselbe Suchbegriff → wie
+  bisher: der einfache Knopf lässt die Stufen am selben Vorschlag noch einmal laufen
+  (`requeue`), „ohne Mouser“ und „Erneut mit Mouser“ fangen von vorn an (`restart`, bei Fotos
+  ab dem Lesen der Fotos). Groß- und Kleinschreibung zählt als anderer Suchbegriff.
+- **Alle Knöpfe des Vorschlags stehen in einer Zeile am Ende der Seite** (zweiter Wunsch am
+  selben Tag): „Bauteil anlegen“ (bzw. „Bauteil aktualisieren“), „Verwerfen“, „Erneut
+  vorbereiten“, „ohne Mouser“. Am PC ist das eine Zeile, am Handy (375 px) bricht sie in
+  zwei Reihen um. Vorher standen die Knöpfe zum Vorbereiten im KI-Kasten, in der
+  Fehlermeldung oder gar nicht; den einfachen Knopf gibt es jetzt immer, auch ohne KI und
+  ohne Mouser, weil der Suchbegriff über ihn geändert wird. Der erklärende Absatz zu „ohne
+  Mouser“ steht auf der kleinen Seite.
+- **Der Fußteil steht nur noch unter der Startseite** (Trefferliste, auch mit Suche oder
+  Kategorie): Zahl der Bauteile, Lager-Ordner, Papierkorb, Vorschläge, „KI und Websuche“,
+  „Ordner neu einlesen“, „Lager-Ordner ändern“, An-/Abmelden, Version. Alle anderen Seiten
+  enden ohne ihn; zurück führt „Lager“ oben links.
+- **Geprüft:** Tests; mit echtem Mouser im Wegwerf-Lager bei 375 px und am PC (Prüfseite,
+  Knopfzeile, Speichern über den Knopf in der Zeile, Seite „Erneut vorbereiten ohne Mouser“,
+  Start mit anderem Suchbegriff, Fußteil nur auf der Startseite).
 
 **Stand: vorhandenes Bauteil neu ergänzen (0.16.0, D42, Wunsch von Lukas vom 2026-12-25)**
 
@@ -1150,7 +1182,7 @@ Nach einem Update des Programms den Server neu starten.
 | `/suche?q=…` | nur die Trefferliste; `static/app.js` lädt sie beim Tippen im Suchfeld nach |
 | `/anmelden`, `POST /abmelden` | Anmelden im Browser, wenn ein `write_token` gesetzt ist |
 | `/files/<pfad wie im Lager-Ordner>` | Datei ausliefern; PDF und Bilder öffnet der Browser, alles andere wird geladen |
-| Fußbereich jeder Seite | Zahl der Bauteile und Dateien, Zeitpunkt des Einlesens, Lager-Ordner, Link „Papierkorb“ mit Zahl der Einträge, „Ordner neu einlesen“, „Lager-Ordner ändern“ mit „Ordner auswählen …“ |
+| Fußbereich der Startseite (seit 0.17.0 nur dort, D43) | Zahl der Bauteile und Dateien, Zeitpunkt des Einlesens, Lager-Ordner, Link „Papierkorb“ mit Zahl der Einträge, „Ordner neu einlesen“, „Lager-Ordner ändern“ mit „Ordner auswählen …“ |
 | `POST /einstellungen/lager-ordner`, `POST /einstellungen/ordner-waehlen` | Lager-Ordner umstellen; Ordner-Auswahlfenster am Server-PC öffnen (D21) |
 | `/api/v1/parts?q=…`, `/api/v1/parts/<Bezeichnung>` | Suche und Bauteil als JSON |
 | `POST /api/v1/parts`, `POST /api/v1/parts/<Bezeichnung>/files`, `POST /api/v1/categories` | Bauteil anlegen (auch mit `subcategory`), Dateien hochladen, Kategorie anlegen |
@@ -1403,3 +1435,4 @@ Bauteilbild“ und D40.
 | D40 | 2026-12-25 | Bauteilbild (Auftrag von Lukas): ein Bild je Bauteil in der Trefferliste und oben auf der Bauteilseite. Welches es ist, bestimmen die Dateinamen im Bauteil-Ordner (`images/bild.*`, sonst das erste Bild in `images/`), nicht `part.yaml` oder der Index; festlegen heißt umbenennen, das bisherige Bild bleibt als `foto-<n>` erhalten. Quellen: das Produktbild von Mouser bei einem übernommenen Treffer, eigene Fotos (Vorschlag oder „Foto aufnehmen“ auf der Bauteilseite). Ohne verkleinerte Fassungen auf dem Server und ohne Bilder aus der Recherche (Vorschlag von Claude zu Regel und Quellen; s. §6d „Stand: Bauteilbild“) |
 | D41 | 2026-12-25 | Gemini (Google, kostenloser Tarif) als wählbare zweite KI neben LM Studio (Auftrag von Lukas), direkt über `generateContent` ohne zusätzliches Paket. Ist eine Grenze erreicht (429) oder Gemini überlastet (503), macht Gemini Pause (Tageslimit: bis zum Tageswechsel bei Google) und die lokale KI übernimmt dieselbe Anfrage; danach geht es von selbst wieder an Gemini. Andere Fehler wechseln nicht. Vorher war am selben Tag Claude (Anthropic) mit Kostenwächter gebaut; Lukas hat das zurückbauen lassen (s. §6d) |
 | D42 | 2026-12-25 | Vorhandenes Bauteil neu ergänzen (Wunsch von Lukas): Der Knopf „Neu ergänzen“ legt einen Vorschlag für das Bauteil an (`target`), der wie jeder andere vorbereitet und geprüft wird. Speichern aktualisiert das Bauteil statt eines neuen (`drafts.revise`): neue Werte gehen vor, Lagerfach, Menge und Ort bleiben, Aliase und Tags werden zusammengeführt, eigene Notizen bleiben; Dateien kommen dazu, nichts wird überschrieben; ein neues Bild wird das Bauteilbild, das bisherige bleibt. Am Bauteil ändert sich nichts vor dem Speichern (s. §6d) |
+| D43 | 2026-12-25 | Prüfseite entschlackt (Wunsch von Lukas): Der Erklärkasten oben entfällt. Das aufklappbare „Falscher Suchbegriff? Mit einem anderen neu suchen“ entfällt; stattdessen führen „Erneut vorbereiten“ und „ohne Mouser“ auf eine kleine Seite mit dem Suchbegriff, und erst dort startet die Vorbereitung. Speichern, Verwerfen, „Erneut vorbereiten“ und „ohne Mouser“ stehen in einer Zeile am Ende der Seite. Der Fußteil (Stand, Lager-Ordner, Papierkorb, Einstellungen) steht nur noch unter der Startseite (s. §6d) |

@@ -331,8 +331,10 @@ def test_fotos_hochladen_und_pruefen(server, lager_voll, monkeypatch):
     assert "Transistor im TO-220-Gehäuse" in page and "Sicherheit der KI" in page
     assert 'name="bezeichnung" value="NE555P"' in page
     assert "von der KI aus dem Foto gelesen – bitte prüfen" in page and "source-photo" in page
-    assert "Falscher Suchbegriff? Mit einem anderen neu suchen" in page
-    assert f'action="/vorschlag/{draft.id}/eingabe"' in page and "die Fotos kommen mit" in page
+    assert "Falscher Suchbegriff?" not in page and "/eingabe" not in page
+    assert f'<form action="/vorschlag/{draft.id}/erneut" method="get">' in page
+    step = client.get(f"/vorschlag/{draft.id}/erneut").text
+    assert 'name="eingabe" value="NE555P"' in step and " required" not in step.split('name="eingabe"')[1].split(">")[0]
 
     saved = client.post(
         f"/vorschlag/{draft.id}",
@@ -370,17 +372,22 @@ def test_neu_suchen_auf_der_seite(server, lager_voll, monkeypatch):
     app.state.worker.run_once()
     (old,) = drafts.entries(lager_voll)
     page = client.get(f"/vorschlag/{old.id}").text
-    assert photo.NOTHING_READ in page
-    assert '<details class="retry" open>' in page and "Suchbegriff selbst eingeben" in page
+    assert photo.NOTHING_READ in page and "unter „Erneut vorbereiten“ selbst eingeben" in page
+    assert ">Erneut vorbereiten</button>" in page and "<details" not in page.split("<main")[1].split("</main>")[0]
+    step = client.get(f"/vorschlag/{old.id}/erneut").text
+    assert 'name="eingabe" value=""' in step
+    assert "Bleibt der Suchbegriff leer, liest die KI das Foto noch einmal." in step
 
-    again = client.post(f"/vorschlag/{old.id}/eingabe", data={"eingabe": "IRF9530"}, follow_redirects=False)
+    again = client.post(f"/vorschlag/{old.id}/erneut", data={"eingabe": "IRF9530"}, follow_redirects=False)
     (new,) = drafts.entries(lager_voll)
     assert (again.status_code, again.headers["location"]) == (303, f"/vorschlag/{new.id}")
     assert (new.input, new.photo["files"]) == ("IRF9530", ["images/foto-1.jpg"])
     assert client.get(f"/vorschlag/{old.id}").status_code == 404
-    empty = client.post(f"/vorschlag/{new.id}/eingabe", data={"eingabe": " "})
-    assert empty.status_code == 400 and "Bitte einen Namen" in empty.text
-    assert client.post("/vorschlag/20261127T091500Z/eingabe", data={"eingabe": "x"}).status_code == 404
+    # Ohne Suchbegriff bleibt es beim selben Vorschlag: Die Schritte laufen noch einmal.
+    empty = client.post(f"/vorschlag/{new.id}/erneut", data={"eingabe": " "}, follow_redirects=False)
+    assert (empty.status_code, empty.headers["location"]) == (303, f"/vorschlag/{new.id}")
+    assert [d.id for d in drafts.entries(lager_voll)] == [new.id]
+    assert client.post("/vorschlag/20261127T091500Z/erneut", data={"eingabe": "x"}).status_code == 404
 
 
 def test_fotos_bei_schreibschutz(geschuetzt, lager_voll):
@@ -484,7 +491,7 @@ def test_foto_mit_lagerfach(server, lager_voll, monkeypatch):
     app.state.worker.run_once()
     assert 'name="lagerfach" value="A-03-2"' in client.get(f"/vorschlag/{draft.id}").text
     # Auch nach „neu suchen“ bleibt das Fach.
-    client.post(f"/vorschlag/{draft.id}/eingabe", data={"eingabe": "IRF9530"})
+    client.post(f"/vorschlag/{draft.id}/erneut", data={"eingabe": "IRF9530"})
     (new,) = drafts.entries(lager_voll)
     assert (new.location, new.photo["files"]) == ("A-03-2", ["images/foto-1.jpg"])
 
@@ -580,5 +587,7 @@ def test_erneut_ohne_mouser_faengt_beim_foto_an(server, lager_voll, monkeypatch)
     assert [name for name, _ in calls].count("foto") == 2
     page = client.get(f"/vorschlag/{new.id}").text
     assert 'aria-label="Erneut vorbereiten mit Mouser">Erneut mit Mouser</button>' in page and 'name="mouser" value="mit"' in page
-    assert "fängt von vorn an, mit dem Lesen des Fotos" in page
+    step = client.get(f"/vorschlag/{new.id}/erneut", params={"mouser": "mit"}).text
+    assert "<h1>Erneut vorbereiten mit Mouser</h1>" in step
+    assert "Bleibt der Suchbegriff, wie er ist, liest die KI das Foto noch einmal." in step
     assert client.post("/vorschlag/20261127T091500Z/erneut", data={"mouser": "ohne"}).status_code == 404

@@ -34,6 +34,7 @@ from .. import labels as labelmod
 from .. import llm as llmmod
 from .. import lmstudio
 from .. import mouser as mousermod
+from .. import names
 from .. import parts as partmod
 from .. import photo as photomod
 from .. import research as researchmod
@@ -1796,19 +1797,6 @@ def page_draft_photo(
     )
 
 
-@pages.post("/vorschlag/{draft_id}/eingabe", dependencies=[Depends(require_write)])
-def page_draft_retry(request: Request, draft_id: str, eingabe: str = Form("")):
-    """Mit einem anderen Suchbegriff neu suchen: neuer Vorschlag, der alte in den Papierkorb."""
-    try:
-        draft = draftmod.retry_with(request.app.state.root, draft_id, eingabe)
-    except draftmod.DraftNotFound:
-        return _draft_page(request, draft_id)
-    except ValueError as e:
-        return _draft_page(request, draft_id, meldung=str(e), status=400)
-    request.app.state.worker.wake()
-    return RedirectResponse(f"/vorschlag/{draft.id}", status_code=303)
-
-
 @pages.get("/vorschlag/{draft_id}", response_class=HTMLResponse)
 def page_draft(request: Request, draft_id: str, hinweis: str = ""):
     notices = {
@@ -1920,24 +1908,57 @@ def page_draft_cancel(request: Request, draft_id: str):
     return RedirectResponse(f"/vorschlag/{draft_id}", status_code=303)
 
 
+def _retry_page(request: Request, draft_id: str, mouser: str = "", eingabe: Optional[str] = None,
+                meldung: str = "", status: int = 200):
+    """Seite „Erneut vorbereiten“: Suchbegriff bestätigen oder ändern, dann starten."""
+    try:
+        draft = draftmod.load(request.app.state.root, draft_id)
+    except ValueError:
+        return _draft_page(request, draft_id)  # zeigt, warum es ihn nicht (mehr) gibt
+    if not draft.reviewable:
+        return RedirectResponse(f"/vorschlag/{draft_id}", status_code=303)  # läuft schon
+    with open_index(request) as conn:
+        context = _page_context(request, conn)
+    context.update({
+        "entwurf": draft, "mouser": mouser if mouser in ("ohne", "mit") else "",
+        "eingabe": draft.input if eingabe is None else eingabe, "meldung": meldung,
+    })
+    return templates.TemplateResponse(request, "retry.html", context, status_code=status)
+
+
+@pages.get("/vorschlag/{draft_id}/erneut", response_class=HTMLResponse)
+def page_draft_retry(request: Request, draft_id: str, mouser: str = ""):
+    """Zwischenschritt der Knöpfe „Erneut vorbereiten“ und „ohne Mouser“: der Suchbegriff."""
+    return _retry_page(request, draft_id, mouser)
+
+
 @pages.post("/vorschlag/{draft_id}/erneut", dependencies=[Depends(require_write)])
-def page_draft_requeue(request: Request, draft_id: str, mouser: str = Form("")):
+def page_draft_requeue(request: Request, draft_id: str, mouser: str = Form(""), eingabe: str = Form("")):
     """Noch einmal vorbereiten, z. B. nachdem LM Studio gestartet wurde.
 
-    Mit `mouser` = „ohne“ oder „mit“ (Knöpfe „Erneut vorbereiten ohne/mit Mouser“) fängt der
-    Vorschlag von vorn an (drafts.restart): neuer Vorschlag, bei Fotos ab dem Lesen der
-    Fotos, der alte in den Papierkorb.
+    Mit einem anderen Suchbegriff (`eingabe`) entsteht ein neuer Vorschlag mit dieser Eingabe
+    (drafts.retry_with). Sonst gilt: Mit `mouser` = „ohne“ oder „mit“ fängt der Vorschlag von
+    vorn an (drafts.restart), bei Fotos ab dem Lesen der Fotos; ohne `mouser` laufen die Stufen
+    am selben Vorschlag noch einmal (drafts.requeue). Ein alter Vorschlag wandert in den Papierkorb.
     """
     root = request.app.state.root
-    target = draft_id
+    target, changed = draft_id, False
     try:
-        if mouser in ("ohne", "mit"):
-            target = draftmod.restart(root, draft_id, [mousermod.SKIP_KEY] if mouser == "ohne" else []).id
+        draft = draftmod.load(root, draft_id)
+        term = names.clean(eingabe)
+        changed = bool(term) and term != draft.input
+        skip = {"ohne": [mousermod.SKIP_KEY], "mit": []}.get(mouser, list(draft.skip))
+        if changed:
+            target = draftmod.retry_with(root, draft_id, eingabe, skip).id
+        elif mouser in ("ohne", "mit"):
+            target = draftmod.restart(root, draft_id, skip).id
         else:
             draftmod.requeue(root, draft_id)
     except draftmod.DraftNotFound:
         return _draft_page(request, draft_id)
     except ValueError as e:
+        if changed:
+            return _retry_page(request, draft_id, mouser, eingabe, str(e), 400)
         return _draft_page(request, draft_id, meldung=str(e), status=409)
     request.app.state.worker.wake()
     return RedirectResponse(f"/vorschlag/{target}", status_code=303)

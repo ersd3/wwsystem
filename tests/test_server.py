@@ -166,3 +166,19 @@ def test_openapi_beschreibt_die_api(client):
     assert "/files/{rel_path}" in spec["paths"]
     assert "/p/{part}" not in spec["paths"]
     assert "Part" in spec["components"]["schemas"]
+
+
+def test_fussteil_nur_auf_der_startseite(client, lager_voll):
+    # Wunsch von Lukas (2026-12-25): Stand, Lager-Ordner, Papierkorb und Einstellungen stehen
+    # nur noch unter der Startseite; die anderen Seiten bleiben kurz.
+    for path in ("/", "/?q=irlz", "/?kategorie=mosfets"):
+        page = client.get(path).text
+        assert "<footer>" in page and "Lager-Ordner:" in page, path
+        assert '<a href="/papierkorb">Papierkorb</a>' in page and '<a href="/einstellungen/ki">KI und Websuche</a>' in page
+        assert "Ordner neu einlesen" in page and '<a href="/docs">API</a>' in page
+    for path in ("/p/IRLZ44N", "/p/IRLZ44N/bearbeiten", "/neu", "/faecher", "/papierkorb", "/einstellungen/ki",
+                 "/p/IRLZ44N/neu-ergaenzen", "/p/GIBTSNICHT"):
+        page = client.get(path).text
+        assert "<footer>" not in page and "Lager-Ordner:" not in page, path
+        assert "Ordner neu einlesen" not in page, path
+        assert '<a class="brand" href="/">Lager</a>' in page, path  # der Weg zurück zur Startseite

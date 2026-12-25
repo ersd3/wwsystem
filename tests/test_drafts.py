@@ -500,7 +500,18 @@ def test_vorschlag_im_hintergrund(phone, app, lager_voll):
     assert "http-equiv" not in ready
     assert 'name="bezeichnung" value="irlz44 mosfet"' in ready
     assert '<span class="source-badge">aus deiner Eingabe</span>' in ready
-    assert "Noch ist nichts gespeichert" in ready
+    # Die Prüfseite kommt ohne Erklärkasten aus; „Erneut vorbereiten“ führt zum Suchbegriff.
+    assert "Noch ist nichts gespeichert" not in ready and "Gelb markierte Werte" not in ready
+    assert f'<form action="/vorschlag/{draft.id}/erneut" method="get">' in ready
+    assert ">Erneut vorbereiten</button>" in ready and "<details" not in ready
+    # Alle Knöpfe stehen in einer Zeile am Ende: speichern, verwerfen, erneut vorbereiten.
+    row = ready.split('<div class="draft-actions">')[1].split("</div>")[0]
+    assert ready.count('class="draft-actions"') == 1 and "</form>" in ready.split('<div class="draft-actions">')[0]
+    assert '<button type="submit" form="werte">Bauteil anlegen</button>' in row
+    assert f'action="/vorschlag/{draft.id}/verwerfen"' in row and 'aria-label="Vorschlag verwerfen"' in row
+    assert f'action="/vorschlag/{draft.id}/erneut"' in row
+    assert '<form id="werte" ' in ready and ready.count("Bauteil anlegen</button>") == 1
+    assert "<footer>" not in ready
 
 
 def test_vorschlag_ohne_eingabe(client, lager_voll):

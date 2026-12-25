@@ -124,13 +124,13 @@ Dann im Browser `http://127.0.0.1:8080` öffnen. Die API-Beschreibung steht unte
 - **Dateien hinzufügen:** auf der Seite des Bauteils, ganz unten. Eine oder mehrere Dateien
   auswählen; das Hochladen startet von selbst und zeigt einen Fortschrittsbalken.
 - **Datei löschen:** Knopf „✕“ neben der Datei. Sie wandert in den Papierkorb des Lagers.
-- **Papierkorb:** Link unten auf jeder Seite. Dort lässt sich Gelöschtes wiederherstellen.
+- **Papierkorb:** Link unten auf der Startseite. Dort lässt sich Gelöschtes wiederherstellen.
 - **QR-Etiketten:** siehe unten.
 - **Schreibschutz:** Ist in der `config.yaml` ein `write_token` gesetzt, muss man sich im
   Browser einmal unter „Anmelden“ (Fußbereich) mit diesem Token anmelden, um zu ändern.
-- **Ordner neu einlesen:** im Fußbereich. Nötig, wenn Dateien im Explorer geändert wurden.
+- **Ordner neu einlesen:** im Fußbereich der Startseite. Nötig, wenn Dateien im Explorer geändert wurden.
   Danach zeigt die Seite, was gefunden wurde.
-- **Lager-Ordner ändern:** im Fußbereich, nur an dem PC, auf dem der Server läuft. „Ordner
+- **Lager-Ordner ändern:** im Fußbereich der Startseite, nur an dem PC, auf dem der Server läuft. „Ordner
   auswählen …“ öffnet das Ordner-Auswahlfenster des Explorers; der gewählte Pfad gilt erst
   nach „Übernehmen“.
 
@@ -190,7 +190,7 @@ Ein vorhandenes Lager an einem neuen Ort einstellen:
 lager root set D:\neuer\Pfad\zum\Lager
 ```
 
-Beides geht auch im Web über „Lager-Ordner ändern“ im Fußbereich.
+Beides geht auch im Web über „Lager-Ordner ändern“ im Fußbereich der Startseite.
 
 ## Tests
 
