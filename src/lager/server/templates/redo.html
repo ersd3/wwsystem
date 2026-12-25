@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}{{ teil.part }} neu ergänzen – Lager{% endblock %}
+{% block main %}
+  {% import "_icons.html" as icons %}
+  {# „Neu ergänzen“: legt einen Vorschlag für dieses Bauteil an. Am Bauteil ändert sich erst
+     etwas, wenn Lukas den fertigen Vorschlag geprüft und gespeichert hat. #}
+  <article class="detail">
+    <h1>{{ teil.part }} neu ergänzen</h1>
+    {% if schreibschutz %}
+    <p class="empty">Der Schreibschutz ist aktiv. <a href="/anmelden">Anmelden</a>, um Bauteile neu ergänzen zu lassen.</p>
+    {% else %}
+    <div class="confirm">
+      <p>
+        Mouser, die Recherche im Netz und die KI suchen Beschreibung, Hersteller, Datenblatt und
+        Bild noch einmal. Das Ergebnis ist ein Vorschlag, den du prüfst.
+      </p>
+      <p class="hint">
+        Am Bauteil ändert sich erst etwas, wenn du den Vorschlag speicherst. Lagerfach, Menge und
+        vorhandene Dateien bleiben; ein neues Bild wird das Bauteilbild, das bisherige bleibt
+        im Ordner.
+      </p>
+    </div>
+    <form action="/p/{{ teil.part | urlencode }}/neu-ergaenzen" method="post" class="stack">
+      <label for="eingabe">Suchbegriff</label>
+      <input id="eingabe" type="text" name="eingabe" value="{{ eingabe }}" required maxlength="200"
+             autocomplete="off" autocapitalize="off" spellcheck="false">
+      <p class="hint">
+        Vorgabe ist die Bezeichnung. Mit einer genaueren Angabe, etwa der vollen Bestellnummer,
+        findet Mouser ein anderes Teil und damit ein anderes Bild.
+      </p>
+      {% if mouser_aktiv %}
+      <label class="check">
+        <input type="checkbox" name="ohne_mouser" value="1"{% if ohne_mouser %} checked{% endif %}>
+        <span>Ohne Mouser: Recherche und KI füllen alle Felder</span>
+      </label>
+      {% endif %}
+      <div class="buttons">
+        <button type="submit" class="with-icon">{{ icons.refresh() }}<span>Neu ergänzen</span></button>
+        <a class="quiet-link" href="/p/{{ teil.part | urlencode }}">Abbrechen</a>
+      </div>
+    </form>
+    {% endif %}
+  </article>
+{% endblock %}

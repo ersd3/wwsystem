@@ -87,6 +87,11 @@ def main() -> None:
         "--mouser", action="store_true",
         help="nur Mouser wie in der eigenen config.yaml (ohne KI und Websuche)",
     )
+    parser.add_argument(
+        "--gemini-ansicht", action="store_true",
+        help="Seite „KI und Websuche“ mit Gemini ansehen: Platzhalter statt Schlüssel "
+             "(Google lehnt Anfragen damit ab)",
+    )
     args = parser.parse_args()
 
     base = args.dir if args.dir is not None else Path(tempfile.mkdtemp(prefix="lager-demo-"))
@@ -99,8 +104,12 @@ def main() -> None:
         cfg["llm"] = own.get("llm") or {}
         cfg["websearch"] = own.get("websearch") or {}
         cfg["mouser"] = own.get("mouser") or {}
+        cfg["gemini"] = own.get("gemini") or {}
     elif args.mouser:
         cfg["mouser"] = load_config().get("mouser") or {}
+    elif args.gemini_ansicht:
+        cfg["gemini"] = {"api_key": "platzhalter-kein-echter-schluessel"}
+        cfg["llm"] = {"provider": "gemini"}
     print(f"Wegwerf-Lager: {root}", flush=True)
     print(f"Server: http://{args.host}:{args.port}  (Beenden mit Strg+C)", flush=True)
     if args.ki:

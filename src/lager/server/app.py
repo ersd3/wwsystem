@@ -28,6 +28,7 @@ from .. import categories as catmod
 from .. import dialogs as dialogmod
 from .. import drafts as draftmod
 from .. import files as filesmod
+from .. import gemini as geminimod
 from .. import images as imagesmod
 from .. import labels as labelmod
 from .. import llm as llmmod
@@ -704,11 +705,16 @@ def api_create_draft(request: Request, body: NewDraft) -> dict:
     """Antwortet sofort mit `status: queued`; vorbereitet wird im Hintergrund. Den Stand
     zeigt `GET /api/v1/drafts/{id}` (`ready` = bereit zum Prüfen).
 
-    Gespeichert wird ein Vorschlag nur von Lukas, auf der Seite `/vorschlag/<id>`
-    oder mit `lager draft save`. Deshalb gibt es dafür keinen API-Aufruf (KONZEPT.md D25)."""
+    Mit `part` (Bezeichnung eines vorhandenen Bauteils) entsteht ein Vorschlag zu dessen
+    Überarbeitung; `input` ist dann der Suchbegriff und darf fehlen. Gespeichert wird ein
+    Vorschlag nur von Lukas, auf der Seite `/vorschlag/<id>` oder mit `lager draft save`.
+    Deshalb gibt es dafür keinen API-Aufruf (KONZEPT.md D25)."""
     root = request.app.state.root
     try:
-        draft = draftmod.create(root, body.input, body.location)
+        if body.part.strip():
+            draft = draftmod.create_for_part(root, body.part, body.input)
+        else:
+            draft = draftmod.create(root, body.input, body.location)
     except ValueError as e:
         raise HTTPException(400, str(e))
     request.app.state.worker.wake()
@@ -975,7 +981,7 @@ def _search_page(
 
 def _part_notice(
     found: dict, hochgeladen: Sequence[str], geloescht: str, frueher: str, wiederhergestellt: str,
-    bild: str = "",
+    bild: str = "", aktualisiert: str = "",
 ) -> Tuple[str, bool]:
     """Erfolgsmeldung der Bauteilseite und ob darunter der Link zum Papierkorb gehört.
 
@@ -997,6 +1003,8 @@ def _part_notice(
             notes.append(f"{wiederhergestellt} ist aus dem Papierkorb zurück.")
     if bild and found["image"] == bild:
         notes.append("Das Bauteilbild ist festgelegt.")
+    if aktualisiert:
+        notes.append("Die Angaben aus dem Vorschlag sind übernommen.")
     if frueher and frueher.lower() in (alias.lower() for alias in found["aliases"]):
         notes.append(f"„{frueher}“ heißt jetzt „{found['part']}“.")
     return " ".join(notes), trash_link
@@ -1012,6 +1020,7 @@ def _part_page(
     frueher: str = "",
     wiederhergestellt: str = "",
     bild: str = "",
+    aktualisiert: str = "",
 ):
     with open_index(request) as conn:
         context = _page_context(request, conn)
@@ -1022,7 +1031,7 @@ def _part_page(
         if base:
             qr = labelmod.make_qr(labelmod.part_url(base, found["part"]))
         notice, trash_link = _part_notice(
-            found, hochgeladen, geloescht, frueher, wiederhergestellt, bild
+            found, hochgeladen, geloescht, frueher, wiederhergestellt, bild, aktualisiert
         )
         context["erfolg"] = notice
         context["erfolg_link"] = TRASH_LINK if trash_link else None
@@ -1037,14 +1046,19 @@ def _part_page(
     return templates.TemplateResponse(request, "part.html", context, status_code=status)
 
 
+def _without_target(draft: draftmod.Draft, found: Sequence[dict]) -> List[dict]:
+    """„Gibt es schon“ ohne das Bauteil, das ein Vorschlag überarbeitet: Das ist kein Doppel."""
+    return [item for item in found if item["part"].lower() != draft.target.lower()]
+
+
 def _drafts_context(request: Request, conn: sqlite3.Connection) -> dict:
     """Die Liste der Vorschläge und je Vorschlag die Bauteile, die es dazu schon gibt."""
     drafts = draftmod.entries(request.app.state.root)
     known = {}
     for draft in drafts:
-        found = searchmod.duplicates(
+        found = _without_target(draft, searchmod.duplicates(
             searchmod.existing_for(conn, draft.value("part"), draft.value("aliases"), draft.input)
-        )
+        ))
         if found:
             known[draft.id] = found
     return {"entwuerfe": drafts, "entwurf_vorhanden": known}
@@ -1132,6 +1146,7 @@ def page_part(
     frueher: str = "",
     wiederhergestellt: str = "",
     bild: str = "",
+    aktualisiert: str = "",
 ):
     with open_index(request) as conn:
         renamed = None
@@ -1144,7 +1159,7 @@ def page_part(
         )
     return _part_page(
         request, part, hochgeladen=hochgeladen, geloescht=geloescht, frueher=frueher,
-        wiederhergestellt=wiederhergestellt, bild=bild,
+        wiederhergestellt=wiederhergestellt, bild=bild, aktualisiert=aktualisiert,
     )
 
 
@@ -1379,6 +1394,39 @@ def page_add_files(request: Request, part: str, dateien: FormFiles = File(defaul
     )
 
 
+def _redo_page(request: Request, part: str, eingabe: Optional[str] = None, ohne_mouser: bool = False,
+               meldung: str = "", status: int = 200):
+    with open_index(request) as conn:
+        context = _page_context(request, conn)
+        found = searchmod.get_part(conn, part)
+    if found is None:
+        return _part_page(request, part)
+    context.update({
+        "teil": found, "eingabe": found["part"] if eingabe is None else eingabe,
+        "ohne_mouser": ohne_mouser, "meldung": meldung,
+        "mouser_aktiv": mousermod.configured(request.app.state.cfg),
+    })
+    return templates.TemplateResponse(request, "redo.html", context, status_code=status)
+
+
+@pages.get("/p/{part}/neu-ergaenzen", response_class=HTMLResponse)
+def page_redo(request: Request, part: str):
+    """„Neu ergänzen“: Suchbegriff bestätigen, bevor ein Vorschlag für dieses Bauteil entsteht."""
+    return _redo_page(request, part)
+
+
+@pages.post("/p/{part}/neu-ergaenzen", dependencies=[Depends(require_write)])
+def page_redo_submit(request: Request, part: str, eingabe: str = Form(""), ohne_mouser: str = Form("")):
+    """Legt einen Vorschlag für das vorhandene Bauteil an; am Bauteil ändert sich noch nichts."""
+    skip = [mousermod.SKIP_KEY] if ohne_mouser else []
+    try:
+        draft = draftmod.create_for_part(request.app.state.root, part, eingabe, skip)
+    except ValueError as e:
+        return _redo_page(request, part, eingabe, bool(ohne_mouser), str(e), 400)
+    request.app.state.worker.wake()
+    return RedirectResponse(f"/vorschlag/{draft.id}", status_code=303)
+
+
 @pages.post("/p/{part}/bild", dependencies=[Depends(require_write)])
 def page_set_image(request: Request, part: str, datei: str = Form("")):
     """Legt ein Bild des Bauteils als Bauteilbild fest (es heißt danach images/bild.<Endung>)."""
@@ -1517,7 +1565,9 @@ DRAFT_FORM_FIELDS = {
 }
 
 
-def _draft_form(request: Request, draft: draftmod.Draft, kategorien: List[dict]) -> dict:
+def _draft_form(
+    request: Request, draft: draftmod.Draft, kategorien: List[dict], teil: Optional[dict] = None
+) -> dict:
     """Das Formular „Vorschlag prüfen“, vorbelegt mit den Werten des Entwurfs.
 
     Eine vorgeschlagene Kategorie oder Unterkategorie, die es noch nicht gibt, steht im
@@ -1548,7 +1598,94 @@ def _draft_form(request: Request, draft: draftmod.Draft, kategorien: List[dict])
     elif category:
         form["neue_kategorie"] = category
         form["neue_unterkategorie"] = sub
+    if teil is not None:
+        _keep_from_part(form, teil)
     return form
+
+
+def _keep_from_part(form: dict, teil: dict) -> None:
+    """Überarbeitung eines vorhandenen Bauteils (D42): Was der Vorschlag nicht neu liefert, bleibt.
+
+    Neue Werte gehen vor. Lagerfach, Menge und der Ort im Lager kommen immer vom Bauteil.
+    Aliase und Tags werden zusammengeführt, damit alte Bezeichnungen (QR-Etiketten) nicht
+    verloren gehen. Eigene Notizen bleiben; nur eine frühere KI-Zusammenfassung wird ersetzt.
+    """
+    form["bezeichnung"] = form["bezeichnung"] or teil["part"]
+    form["name"] = form["name"] or teil["name"]
+    form["hersteller"] = form["hersteller"] or teil["manufacturer"]
+    own_notes = teil["notes"] and not teil["notes"].startswith(assistmod.NOTES_HEADER)
+    if own_notes or not form["notizen"]:
+        form["notizen"] = teil["notes"]
+    for key, current in (("aliase", teil["aliases"]), ("tags", teil["tags"])):
+        merged = {item.lower(): item for item in [*current, *_split_list(form[key])]}
+        merged.pop(form["bezeichnung"].lower(), None)
+        form[key] = ", ".join(merged.values())
+    sub = teil["subcategory"]
+    form.update({
+        "lagerfach": teil["location"], "menge": str(teil["quantity"]),
+        "kategorie": teil["category"], "neue_kategorie": "",
+        "unterkategorie": f"{teil['category']}/{sub}" if sub else "", "neue_unterkategorie": "",
+    })
+
+
+def _revise_from_form(request: Request, draft: draftmod.Draft, form: dict, take_image: bool) -> Path:
+    """Übernimmt die geprüften Werte in das vorhandene Bauteil (drafts.revise). Fehler als ValueError."""
+    root = request.app.state.root
+    try:
+        quantity = int(form["menge"].strip() or "0")
+    except ValueError:
+        raise ValueError("Die Menge muss eine ganze Zahl sein.") from None
+    if not form["bezeichnung"].strip():
+        raise ValueError("Bitte eine Bezeichnung eintragen.")
+    part_dir = partmod.find_part_dir(root, draft.target)
+    if part_dir is None:
+        raise ValueError(f"Das Bauteil „{draft.target}“ gibt es nicht mehr.")
+    aliases = _split_list(form["aliase"])
+    if not form.get("trotzdem"):
+        with open_index(request) as conn:
+            known = _without_target(draft, searchmod.duplicates(
+                searchmod.existing_for(conn, form["bezeichnung"], aliases)
+            ))
+        if known:
+            listed = ", ".join(f"„{item['part']}“ ({item['match'] == 'part' and 'Bezeichnung' or 'Alias'})" for item in known)
+            raise ValueError(
+                f"Bezeichnung oder Alias gehören schon zu einem anderen Bauteil: {listed}. Nichts "
+                "wurde geändert. Ist das gewollt, setze unter der Bezeichnung das Häkchen "
+                "„trotzdem anlegen“."
+            )
+    old_category, old_sub = partmod.location_of(root, part_dir)
+    new_cat = form["neue_kategorie"].strip()
+    category = catmod.normalize_id(new_cat) if new_cat else (form["kategorie"].strip() or old_category)
+    if new_cat and not category:
+        raise ValueError(f"Ungültiger Name für die neue Kategorie: {new_cat!r}")
+    subcategory = _chosen_subcategory(
+        category, form["unterkategorie"], form["neue_unterkategorie"], lenient=bool(new_cat)
+    )
+    partmod.validate_part_id(partmod.normalize_part_id(form["bezeichnung"]))
+    if new_cat and not (root / category).is_dir():
+        catmod.add(root, category, new_cat)
+    if (category, subcategory) == (old_category, old_sub):
+        category = subcategory = None  # derselbe Ort wie bisher: nichts zu verschieben
+    data = {
+        "name": form["name"].strip(), "manufacturer": form["hersteller"].strip(),
+        "location": form["lagerfach"].strip(), "quantity": quantity,
+        "tags": _split_list(form["tags"]), "aliases": aliases, "notes": form["notizen"].strip(),
+    }
+    part_dir, errors = draftmod.revise(
+        root, draft.id, data, form["bezeichnung"], category, subcategory,
+        request.app.state.cfg, take_image,
+    )
+    if errors:
+        raise FilesNotTaken(part_dir, errors)
+    return part_dir
+
+
+class FilesNotTaken(Exception):
+    """Die Angaben sind übernommen, aber nicht jede Datei des Vorschlags."""
+
+    def __init__(self, part_dir: Path, errors: List[str]):
+        super().__init__("; ".join(errors))
+        self.part_dir = part_dir
 
 
 def _draft_sources(draft: draftmod.Draft, form: dict, proposed: dict) -> dict:
@@ -1583,14 +1720,25 @@ def _draft_page(
             draft, meldung, status = None, meldung or str(e), 404
         except ValueError as e:
             draft, meldung, status = None, meldung or str(e), 500
-        herkunft, vorhanden = {}, []
+        herkunft, vorhanden, ziel, bisher = {}, [], None, []
         if draft is not None:
-            proposed = _draft_form(request, draft, context["kategorien"])
+            ziel = searchmod.get_part(conn, draft.target) if draft.target else None
+            proposed = _draft_form(request, draft, context["kategorien"], ziel)
             form = form or proposed
             herkunft = _draft_sources(draft, form, proposed)
-            vorhanden = searchmod.existing_for(
-                conn, form["bezeichnung"], _split_list(form["aliase"]), draft.input
-            )
+            vorhanden = _without_target(draft, searchmod.existing_for(
+                conn, form["bezeichnung"], _split_list(form["aliase"]), "" if draft.target else draft.input
+            ))
+            if ziel is not None:
+                # Was sich gegenüber dem Bauteil ändern würde, zum Vergleichen.
+                bisher = [
+                    {"feld": label, "alt": ziel[field]}
+                    for label, key, field in (
+                        ("Bezeichnung", "bezeichnung", "part"), ("Beschreibung", "name", "name"),
+                        ("Hersteller", "hersteller", "manufacturer"),
+                    )
+                    if ziel[field] and form.get(key, "").strip() != ziel[field]
+                ]
     context.update(
         {
             "entwurf": draft,
@@ -1598,6 +1746,8 @@ def _draft_page(
             "form": form or {},
             "herkunft": herkunft,
             "vorhanden": vorhanden,
+            "ziel": ziel,
+            "bisher": bisher,
             "meldung": meldung,
             "erfolg": erfolg if draft is not None else "",
             "unterkategorien": _subcategory_options(request, context["kategorien"]),
@@ -1674,8 +1824,14 @@ def page_draft_save(
     draft_id: str,
     form: dict = Depends(part_form),
     dateien: FormFiles = File(default=[]),
+    bild_gefragt: str = Form(""),
+    bild_uebernehmen: str = Form(""),
 ):
-    """Speichern: legt das Bauteil mit den geprüften Werten an und räumt den Vorschlag weg."""
+    """Speichern: legt das Bauteil mit den geprüften Werten an und räumt den Vorschlag weg.
+
+    Gehört der Vorschlag zu einem vorhandenen Bauteil („Neu ergänzen“), wird dieses
+    aktualisiert statt eines neuen angelegt.
+    """
     root = request.app.state.root
     try:
         draft = draftmod.load(root, draft_id)
@@ -1685,6 +1841,24 @@ def page_draft_save(
         draftmod.ensure_reviewable(draft)
     except ValueError as e:
         return _draft_page(request, draft_id, meldung=str(e), status=409)
+    if draft.target:
+        take_image = not (bild_gefragt and not bild_uebernehmen)
+        problem = ""
+        try:
+            part_dir = _revise_from_form(request, draft, form, take_image)
+        except FilesNotTaken as e:
+            part_dir, problem = e.part_dir, str(e)
+        except ValueError as e:
+            return _draft_page(request, draft_id, form, str(e), 400)
+        _added, upload_errors = _save_uploads(request, part_dir, dateien)
+        _rebuild(request)
+        problem = "; ".join(filter(None, [problem, *upload_errors]))
+        if problem:
+            return _part_page(
+                request, part_dir.name,
+                "Die Angaben sind übernommen, aber nicht jede Datei: " + problem, 200,
+            )
+        return RedirectResponse(f"/p/{quote(part_dir.name)}?aktualisiert=1", status_code=303)
     try:
         part_dir = _create_from_form(request, form)
     except ValueError as e:
@@ -1851,6 +2025,12 @@ def _ai_settings(request: Request) -> dict:
         "searx_url": searx,
         "searx_problem": websearch.check(searx) if searx else "",
         "mouser_aktiv": mousermod.configured(cfg),
+        # Welche KI gilt, und Gemini mit seinem Stand (nie mit dem Schlüssel).
+        "anbieter": llmmod.provider_of(cfg),
+        "anbieter_wahl": llmmod.PROVIDERS,
+        "gemini": geminimod.overview(cfg),
+        "gemini_modelle": geminimod.SUGGESTED,
+        "gemini_grenzen": geminimod.LIMITS_URL,
     }
 
 
@@ -1867,6 +2047,9 @@ def page_ai_settings(request: Request, hinweis: str = ""):
     notices = {
         "modell": "Gespeichert. Das Modell gilt ab dem nächsten Vorschlag, auf allen Geräten.",
         "websuche": "Die Adresse der Websuche ist gespeichert.",
+        "anbieter": "Gespeichert. Diese KI bereitet ab dem nächsten Vorschlag vor, auf allen Geräten.",
+        "gemini": "Das Modell für Gemini ist gespeichert.",
+        "gemini_weiter": "Die Pause ist aufgehoben. Die nächste Anfrage geht wieder an Gemini.",
     }
     return _ai_page(request, erfolg=notices.get(hinweis, ""))
 
@@ -1879,6 +2062,35 @@ def page_ai_settings_save(request: Request, modell: str = Form(""), denkstufe: s
     except ValueError as e:
         return _ai_page(request, meldung=str(e), status=400)
     return RedirectResponse("/einstellungen/ki?hinweis=modell", status_code=303)
+
+
+@pages.post("/einstellungen/ki/anbieter", dependencies=[Depends(require_write)])
+def page_ai_provider(request: Request, anbieter: str = Form("")):
+    """Welche KI Vorschläge vorbereitet: das lokale Modell oder Gemini."""
+    try:
+        llmmod.choose_provider(request.app.state.cfg, anbieter, request.app.state.config_path)
+    except ValueError as e:
+        return _ai_page(request, meldung=str(e), status=400)
+    return RedirectResponse("/einstellungen/ki?hinweis=anbieter", status_code=303)
+
+
+@pages.post("/einstellungen/ki/gemini", dependencies=[Depends(require_write)])
+def page_ai_gemini(request: Request, modell: str = Form(""), eigenes: str = Form("")):
+    """Das Modell für Gemini: aus der Auswahl oder eine eingetippte Kennung (geht vor)."""
+    try:
+        geminimod.save_model(
+            request.app.state.cfg, eigenes.strip() or modell, request.app.state.config_path
+        )
+    except ValueError as e:
+        return _ai_page(request, meldung=str(e), status=400)
+    return RedirectResponse("/einstellungen/ki?hinweis=gemini", status_code=303)
+
+
+@pages.post("/einstellungen/ki/gemini/weiter", dependencies=[Depends(require_write)])
+def page_ai_gemini_resume(request: Request):
+    """Hebt die Pause von Gemini auf, z. B. wenn das Limit doch noch nicht erreicht war."""
+    geminimod.resume()
+    return RedirectResponse("/einstellungen/ki?hinweis=gemini_weiter", status_code=303)
 
 
 @pages.post("/einstellungen/ki/websuche", dependencies=[Depends(require_write)])

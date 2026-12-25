@@ -29,6 +29,7 @@ Ein Vorschlag kann statt aus einer getippten Eingabe aus Fotos entstehen
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import time
@@ -112,6 +113,7 @@ class Draft:
     updated: str = ""  # letzte Änderung des Stands, ISO 8601 in UTC
     ai: dict | None = None  # Hinweise der KI ohne Beleg (assist.py); None = noch keine
     location: str = ""  # Lagerfach, das Lukas beim Erstellen mitgegeben hat (kein Vorschlag)
+    target: str = ""  # Bezeichnung des vorhandenen Bauteils, das dieser Vorschlag überarbeitet (D42)
     skip: tuple = ()  # Stufen, die ausgelassen werden, z. B. ("mouser",)
     photo: dict | None = None  # Fotos als Eingabe (photo.py); None = getippte Eingabe
     mouser: dict | None = None  # Suche bei Mouser (mouser.py); None = noch keine
@@ -151,6 +153,7 @@ class Draft:
             "error": self.error,
             "input": self.input,
             "location": self.location,
+            "target": self.target,
             "skip": list(self.skip),
             "path": self.folder.relative_to(root).as_posix(),
             "fields": {
@@ -260,6 +263,7 @@ def load(root: Path, draft_id: str) -> Draft:
         input=names.clean(str(doc.get("input") or "")),
         location=names.clean(str(doc.get("location") or ""))[:MAX_LOCATION_LENGTH],
         skip=_clean_skip(doc.get("skip")),
+        target=names.clean(str(doc.get("target") or "")),
         fields={name: _field(name, raw_fields.get(name)) for name in FIELDS},
         files=_files(folder, doc.get("files")),
         folder=folder,
@@ -404,6 +408,20 @@ def create_from_photos(root: Path, photos: list[tuple[str, bytes]], location: st
     return _create(root, "", photo.check(photos), location=_checked_location(location))
 
 
+def create_for_part(root: Path, part_id: str, text: str = "", skip=()) -> Draft:
+    """Legt einen Vorschlag für ein vorhandenes Bauteil an („Neu ergänzen“, D42).
+
+    Der Vorschlag wird wie jeder andere vorbereitet; gesucht wird mit `text` oder, ohne
+    Angabe, mit der Bezeichnung des Bauteils. Am Bauteil ändert sich dabei nichts: Erst
+    `revise` übernimmt die geprüften Werte. ValueError, wenn es das Bauteil nicht gibt.
+    """
+    pdir = partmod.find_part_dir(root, part_id)
+    if pdir is None:
+        raise ValueError(f"Teil nicht gefunden: {part_id}")
+    raw = _checked_input(text) if names.clean(text) else pdir.name
+    return _create(root, raw, [], skip=_checked_skip(skip), target=pdir.name)
+
+
 def _create(
     root: Path,
     raw: str,
@@ -411,8 +429,9 @@ def _create(
     note: str = "",
     location: str = "",
     skip: tuple = (),
+    target: str = "",
 ) -> Draft:
-    # skip: bereits geprüfte Stufen (siehe _checked_skip)
+    # skip: bereits geprüfte Stufen (siehe _checked_skip); target: vorhandenes Bauteil (create_for_part)
     """Legt den Ordner an, zuerst die Fotos, zuletzt draft.yaml: Erst damit gibt es den Entwurf."""
     base = drafts_dir(root)
     base.mkdir(parents=True, exist_ok=True)
@@ -434,6 +453,8 @@ def _create(
     }
     if skip:
         doc["skip"] = list(skip)
+    if target:
+        doc["target"] = target
     try:
         if photos:
             (folder / photo.PHOTO_DIR).mkdir()
@@ -637,7 +658,7 @@ def retry_with(root: Path, draft_id: str, text: str, skip=()) -> Draft:
     old = _idle(root, draft_id)
     raw = _checked_input(text)
     photos = _photo_copies(old)
-    new = _create(root, raw, photos, RETRY_NOTE if photos else "", old.location, skip)
+    new = _create(root, raw, photos, RETRY_NOTE if photos else "", old.location, skip, old.target)
     discard(root, draft_id)
     return new
 
@@ -662,7 +683,7 @@ def restart(root: Path, draft_id: str, skip=()) -> Draft:
         raw, note = old.input, RETRY_NOTE if photos else ""
     else:
         raise ValueError(photo.MISSING + " Bitte den Suchbegriff unten selbst eingeben.")
-    new = _create(root, raw, photos, note, old.location, skip)
+    new = _create(root, raw, photos, note, old.location, skip, old.target)
     discard(root, draft_id)
     return new
 
@@ -775,6 +796,89 @@ def finish(root: Path, draft_id: str, part_dir: Path, cfg: dict | None = None) -
     (draft.folder / DRAFT_FILE).unlink()
     _remove_folder(draft.folder, drafts_dir(root))
     return []
+
+
+def _digest(path: Path) -> str:
+    with open(path, "rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def revise(
+    root: Path,
+    draft_id: str,
+    data: dict,
+    part_id: str | None = None,
+    category: str | None = None,
+    subcategory: str | None = None,
+    cfg: dict | None = None,
+    take_image: bool = True,
+) -> tuple[Path, list[str]]:
+    """Übernimmt einen geprüften Vorschlag in sein vorhandenes Bauteil; gibt (Ordner, Fehler) zurück.
+
+    `data` sind die Felder wie bei parts.update_part, so wie Lukas sie bestätigt hat; nicht
+    genannte Felder bleiben, wie sie sind. `part_id`, `category` und `subcategory` benennen
+    um oder verschieben (None = bleibt); nach einem Umbenennen bleibt die alte Bezeichnung
+    als Alias. Dateien des Vorschlags kommen dazu, außer es gibt sie im Bauteil schon mit
+    demselben Inhalt. Ein neues Bild wird das Bauteilbild (`take_image`); das bisherige
+    bleibt als foto-<n> erhalten. Nichts im Bauteil wird überschrieben oder gelöscht.
+    ValueError, wenn der Vorschlag nicht fertig ist, kein Bauteil überarbeitet oder es das
+    Bauteil nicht mehr gibt.
+    """
+    draft = load(root, draft_id)
+    ensure_reviewable(draft)
+    if not draft.target:
+        raise ValueError("Dieser Vorschlag gehört zu keinem vorhandenen Bauteil.")
+    pdir = partmod.find_part_dir(root, draft.target)
+    if pdir is None:
+        raise ValueError(
+            f"Das Bauteil „{draft.target}“ gibt es nicht mehr. Der Vorschlag lässt sich nur noch "
+            "verwerfen."
+        )
+    old_id = pdir.name
+    new_id = names.clean(part_id) if part_id is not None else None
+    pdir = partmod.move_part(root, old_id, new_id or None, category, subcategory)
+    changes = dict(data)
+    if pdir.name.lower() != old_id.lower() and "aliases" in changes:
+        # move_part hat die alte Bezeichnung als Alias eingetragen; sie soll bleiben.
+        aliases = [str(item).strip() for item in changes["aliases"] or []]
+        if old_id.lower() not in (item.lower() for item in aliases):
+            aliases.append(old_id)
+        changes["aliases"] = [item for item in aliases if item.lower() != pdir.name.lower()]
+    pdir = partmod.update_part(root, pdir.name, changes)
+
+    present = {
+        _digest(path) for path in pdir.rglob("*")
+        if path.is_file() and path.name != "part.yaml"
+    }
+    errors, declined, new_image = [], False, ""
+    for item in draft.files:
+        source = draft.folder.joinpath(*item.path.split("/"))
+        is_image = item.path == draft.image
+        try:
+            if _digest(source) in present:
+                source.unlink()  # dieselbe Datei liegt schon im Bauteil
+                continue
+            if is_image and not take_image:
+                declined = True  # bleibt im Vorschlag, der in den Papierkorb wandert
+                continue
+            added = filesmod.add_file_from_path(pdir, source, cfg, move=True)
+            if is_image:
+                new_image = added.relative_to(pdir).as_posix()
+        except (ValueError, OSError) as e:
+            errors.append(f"{item.path}: {e}")
+    if new_image:
+        try:
+            images.set_main_image(pdir, new_image)
+        except ValueError as e:
+            errors.append(str(e))
+    if errors:
+        return pdir, errors
+    if declined:
+        discard(root, draft_id)  # mit dem nicht übernommenen Bild, zum Zurückholen
+    else:
+        (draft.folder / DRAFT_FILE).unlink()
+        _remove_folder(draft.folder, drafts_dir(root))
+    return pdir, []
 
 
 def ensure_reviewable(draft: Draft) -> None:

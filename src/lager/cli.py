@@ -25,6 +25,7 @@ from . import dialogs as dialogmod
 from . import drafts as draftmod
 from . import mouser as mousermod
 from . import files as filesmod
+from . import gemini as geminimod
 from . import images as imagesmod
 from . import indexer
 from . import labels as labelmod
@@ -135,9 +136,14 @@ def _existing(root: Path, designation: str, aliases=(), text: str = "") -> list[
         conn.close()
 
 
-def _refuse_duplicate(root: Path, designation: str, aliases, anyway: bool, hints: bool = True) -> None:
-    """Bricht ab, wenn es das Bauteil schon gibt (außer mit --trotzdem); Ähnliche nur als Hinweis."""
-    found = _existing(root, designation, aliases)
+def _refuse_duplicate(
+    root: Path, designation: str, aliases, anyway: bool, hints: bool = True, own: str = ""
+) -> None:
+    """Bricht ab, wenn es das Bauteil schon gibt (außer mit --trotzdem); Ähnliche nur als Hinweis.
+
+    `own` ist das Bauteil, das gerade überarbeitet wird: Es zählt nicht als Doppel.
+    """
+    found = [item for item in _existing(root, designation, aliases) if item["part"].lower() != own.lower()]
     for item in found:
         if hints and item["match"] == "similar":
             typer.echo(f"Hinweis: ähnlich im Lager: {searchmod.describe_existing(item)}", err=True)
@@ -946,6 +952,8 @@ def _echo_draft(draft: draftmod.Draft) -> None:
         f"{trashmod.local_time(draft.created)})"
     )
     typer.echo(f"  Stand: {draftmod.STATUS_LABELS[draft.status]}")
+    if draft.target:
+        typer.echo(f"  Überarbeitung von: {draft.target}")
     if draft.location:
         typer.echo(f"  Lagerfach: {draft.location}  [von dir mitgegeben]")
     if draft.error:
@@ -965,6 +973,8 @@ def _echo_draft(draft: draftmod.Draft) -> None:
         origin = f"  [{source['text']}]" if source else ""
         typer.echo(f"  Datei: {item.path} ({item.size} B){origin}")
     for item in _existing(draft.folder.parent.parent, draft.value("part"), draft.value("aliases"), draft.input):
+        if item["part"].lower() == draft.target.lower():
+            continue  # das Bauteil, das überarbeitet wird, ist kein Doppel
         label = "Ähnlich im Lager" if item["match"] == "similar" else "Gibt es schon im Lager"
         typer.echo(f"  {label}: {searchmod.describe_existing(item)}")
     ph = draft.photo
@@ -1023,18 +1033,26 @@ def draft_new(
     location: str = typer.Option(
         "", "--location", "-l", help="Lagerfach gleich mitgeben; `lager draft save` übernimmt es"
     ),
+    target: str = typer.Option(
+        "", "--teil", help="vorhandenes Bauteil neu ergänzen lassen; die Eingabe ist dann der Suchbegriff"
+    ),
     as_json: bool = typer.Option(False, "--json"),
 ) -> None:
     """Legt einen Vorschlag an und bereitet ihn gleich vor. Gespeichert wird erst mit `lager draft save`.
 
-    Statt einer Eingabe gehen Fotos (--foto): Die KI liest daraus den Suchbegriff.
+    Statt einer Eingabe gehen Fotos (--foto): Die KI liest daraus den Suchbegriff. Mit --teil
+    entsteht ein Vorschlag für ein vorhandenes Bauteil; `lager draft save` aktualisiert es dann.
     Anders als auf der Seite (dort im Hintergrund) wartet die CLI, bis er fertig ist.
     """
     root = _require_root()
     if fotos and eingabe.strip():
         _fail("Bitte entweder eine Eingabe oder Fotos angeben, nicht beides.")
+    if target and fotos:
+        _fail("--teil und --foto gehen nicht zusammen.")
     try:
-        if fotos:
+        if target:
+            draft = draftmod.create_for_part(root, target, eingabe)
+        elif fotos:
             try:
                 photos = [(path.name, path.read_bytes()) for path in fotos]
             except OSError as e:
@@ -1050,7 +1068,10 @@ def draft_new(
         _print(draft.as_dict(root), True)
         return
     _echo_draft(draft)
-    typer.echo(f"Prüfen und speichern: lager draft save {draft.id} --category <Kategorie-ID>")
+    if draft.target:
+        typer.echo(f"Prüfen und übernehmen: lager draft save {draft.id}")
+    else:
+        typer.echo(f"Prüfen und speichern: lager draft save {draft.id} --category <Kategorie-ID>")
 
 
 @draft_app.command("list")
@@ -1120,7 +1141,9 @@ def draft_save(
     part: Optional[str] = typer.Option(None, "--part", "-p", help="Bezeichnung; ohne Angabe die vorgeschlagene"),
     name: Optional[str] = typer.Option(None, "--name", "-n", help="Beschreibung"),
     manufacturer: Optional[str] = typer.Option(None, "--manufacturer", "-m", help="Hersteller"),
-    quantity: int = typer.Option(0, "--quantity", "-q", help="Anfangsmenge"),
+    quantity: Optional[int] = typer.Option(
+        None, "--quantity", "-q", help="Menge; ohne Angabe 0 (bei einer Überarbeitung: bleibt)"
+    ),
     location: Optional[str] = typer.Option(
         None, "--location", "-l", help="Lagerfach; ohne Angabe das beim Erstellen mitgegebene"
     ),
@@ -1132,9 +1155,19 @@ def draft_save(
     ),
     as_json: bool = typer.Option(False, "--json"),
 ) -> None:
-    """Legt aus einem Vorschlag das Bauteil an. Nicht angegebene Werte kommen aus dem Vorschlag."""
+    """Legt aus einem Vorschlag das Bauteil an. Nicht angegebene Werte kommen aus dem Vorschlag.
+
+    Gehört der Vorschlag zu einem vorhandenen Bauteil (`lager draft new --teil`), wird dieses
+    aktualisiert: Was weder angegeben noch vorgeschlagen ist, bleibt, wie es ist.
+    """
     root = _require_root()
     draft = _load_draft(root, entwurf)
+    if draft.target:
+        _save_revision(
+            root, draft, category, subcategory, part, name, manufacturer, quantity, location,
+            tags, aliases, notes, anyway, as_json,
+        )
+        return
 
     def chosen(value: Optional[str], field: str):
         return draft.value(field) if value is None else value
@@ -1150,7 +1183,7 @@ def draft_save(
     data = {
         "name": chosen(name, "name"),
         "manufacturer": chosen(manufacturer, "manufacturer"),
-        "quantity": quantity,
+        "quantity": quantity or 0,
         "location": draft.location if location is None else location,
         "tags": chosen_list(tags, "tags"),
         "aliases": chosen_list(aliases, "aliases"),
@@ -1168,6 +1201,51 @@ def draft_save(
     for error in errors:
         typer.echo(f"Warnung: nicht übernommen: {error}", err=True)
     _print({"teil": str(part_dir), "fehler": errors}, as_json)
+
+
+def _save_revision(
+    root: Path, draft, category, subcategory, part, name, manufacturer, quantity, location,
+    tags, aliases, notes, anyway: bool, as_json: bool,
+) -> None:
+    """`lager draft save` für einen Vorschlag zu einem vorhandenen Bauteil (drafts.revise)."""
+    found = partmod.find_part(root, draft.target)
+    if found is None:
+        _fail(f"Das Bauteil „{draft.target}“ gibt es nicht mehr. Der Vorschlag lässt sich nur noch verwerfen.")
+    _pdir, current = found
+
+    def split(value: str) -> list:
+        return [item.strip() for item in value.split(",") if item.strip()]
+
+    def merged(given: Optional[str], field: str) -> list:
+        if given is not None:
+            return split(given)
+        both = [str(item) for item in current.get(field) or []] + list(draft.value(field))
+        return list({item.lower(): item for item in both}.values())
+
+    data = {"aliases": merged(aliases, "aliases"), "tags": merged(tags, "tags")}
+    for key, given in (("name", name), ("manufacturer", manufacturer), ("notes", notes)):
+        value = draft.value(key) if given is None else given
+        own_notes = key == "notes" and given is None and current.get("notes") and not str(
+            current["notes"]
+        ).startswith(assistmod.NOTES_HEADER)
+        if value and not own_notes:  # eigene Notizen bleiben; leere Vorschläge ändern nichts
+            data[key] = value
+    if quantity is not None:
+        data["quantity"] = quantity
+    if location is not None:
+        data["location"] = location
+    new_id = part if part is not None else (draft.value("part") or draft.target)
+    _refuse_duplicate(root, new_id, data["aliases"], anyway, not as_json, own=draft.target)
+    try:
+        part_dir, errors = draftmod.revise(
+            root, draft.id, data, new_id, category or None, subcategory, load_config()
+        )
+    except ValueError as e:
+        _fail(str(e))
+    _refresh_index(root)
+    for error in errors:
+        typer.echo(f"Warnung: nicht übernommen: {error}", err=True)
+    _print({"teil": str(part_dir), "aktualisiert": True, "fehler": errors}, as_json)
 
 
 @draft_app.command("retry")
@@ -1274,8 +1352,49 @@ def ai_status(as_json: bool = typer.Option(False, "--json")) -> None:
         "searxng": searx,
         "searxng_problem": websearch.check(searx) if searx else "nicht eingerichtet",
         "mouser_eingerichtet": mousermod.configured(cfg),
+        "anbieter": llmmod.provider_of(cfg),
+        "gemini": geminimod.overview(cfg),
     }
     _print(data, as_json)
+
+
+@ai_app.command("provider")
+def ai_provider(
+    anbieter: str = typer.Argument(..., help="lmstudio (lokal) oder gemini (Google, kostenlos mit Tageslimit)"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Wählt, welche KI Vorschläge vorbereitet. Ein laufender Server liest es erst nach einem Neustart."""
+    cfg = load_config()
+    try:
+        llmmod.choose_provider(cfg, anbieter, CONFIG_PATH)
+    except ValueError as e:
+        _fail(str(e))
+    _print({"anbieter": llmmod.provider_of(cfg), "gemini": geminimod.overview(cfg)}, as_json)
+
+
+@ai_app.command("gemini")
+def ai_gemini(
+    model: Optional[str] = typer.Option(None, "--modell", help="Kennung von Google, z. B. gemini-3.5-flash-lite"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Zeigt Gemini (Schlüssel eingetragen?, Modell); mit --modell: das Modell ändern."""
+    cfg = load_config()
+    if model is not None:
+        try:
+            geminimod.save_model(cfg, model, CONFIG_PATH)
+        except ValueError as e:
+            _fail(str(e))
+    info = geminimod.overview(cfg)
+    if as_json:
+        _print(info, True)
+        return
+    typer.echo(f"Gemini: {'Schlüssel eingetragen' if info['eingerichtet'] else 'nicht eingerichtet'}"
+               f"{', bereitet Vorschläge vor' if info['aktiv'] else ''}")
+    typer.echo(f"Modell: {info['modell']}")
+    typer.echo(
+        "Lokale KI zum Ausweichen: " + ("eingerichtet" if info["lokale_ki"] else "nicht eingerichtet")
+    )
+    typer.echo(f"Grenzen des kostenlosen Tarifs: {geminimod.LIMITS_URL}")
 
 
 @ai_app.command("models")

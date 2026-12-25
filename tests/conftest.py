@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from lager import categories, dialogs, labels, llm, lmstudio, mouser, parts, websearch
+from lager import categories, dialogs, gemini, labels, llm, lmstudio, mouser, parts, websearch
 from lager.server.app import create_app
 
 # Absender der Anfragen: der PC, auf dem der Server läuft, und ein anderes Gerät im WLAN.
@@ -45,8 +45,8 @@ def netz(monkeypatch):
 def kein_sprachmodell(monkeypatch):
     """Kein Test spricht mit einem echten Sprachmodell, startet lms oder geht ins Internet.
 
-    Wer eine Antwort braucht, ersetzt llm._post, lmstudio._run, websearch._open oder
-    mouser._post im Test durch eine Attrappe (Beispiele in test_assist.py, test_research.py
+    Wer eine Antwort braucht, ersetzt llm._post, lmstudio._run, websearch._open,
+    mouser._post oder gemini._post im Test durch eine Attrappe (Beispiele in test_assist.py, test_research.py
     und test_mouser.py).
     """
 
@@ -65,6 +65,11 @@ def kein_sprachmodell(monkeypatch):
     monkeypatch.setattr(lmstudio, "_run", no_program)
     monkeypatch.setattr(websearch, "_open", no_internet)
     monkeypatch.setattr(mouser, "_post", no_internet)
+    # Gemini: nie echt fragen, nie wirklich warten, und jeder Test beginnt ohne Pause.
+    monkeypatch.setattr(gemini, "_post", blocked)
+    monkeypatch.setattr(gemini, "_sleep", lambda seconds: None)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    gemini.reset_state()
 
 
 @pytest.fixture(autouse=True)

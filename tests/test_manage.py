@@ -371,13 +371,14 @@ def test_verschieben_in_kategorie_und_unterkategorie(lager_voll):
     assert parts.move_part(lager_voll, "IRF 540 N", subcategory="") == lager_voll / "mosfets" / "IRF 540 N"
 
 
-def test_bauteilseite_hat_drei_eigene_knoepfe(client):
+def test_bauteilseite_hat_eigene_knoepfe(client):
     page = client.get("/p/IRF9540N").text
-    assert '<nav class="actions"' in page
+    assert '<nav class="actions actions-4"' in page
+    assert 'class="action" href="/p/IRF9540N/neu-ergaenzen"' in page
     assert 'class="action" href="/p/IRF9540N/bearbeiten"' in page
     assert 'class="action" href="/p/IRF9540N/umbenennen"' in page
     assert 'class="action danger" href="/p/IRF9540N/loeschen"' in page
-    assert page.count('<svg class="icon"') >= 3
+    assert page.count('<svg class="icon"') >= 4
 
 
 def test_symbole_bleiben_auch_ohne_style_css_klein(client, lager_voll):

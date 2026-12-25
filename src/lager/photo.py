@@ -23,7 +23,7 @@ import copy
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import llm, lmstudio
+from . import llm
 from .images import detect  # noqa: F401 - hier weiter als photo.detect benutzt
 
 PHOTO_DIR = "images"
@@ -164,7 +164,7 @@ def stage(root: Path, doc: dict, cfg: dict, step) -> None:
     if not images:
         section["note"] = MISSING
         return
-    lmstudio.ensure_loaded(settings.model, settings.base_url, cfg, step)
+    llm.prepare(settings, cfg, step)
     step("Die KI liest das Foto …" if len(images) == 1 else f"Die KI liest die {len(images)} Fotos …")
     section.update(read(settings, images))
     if section["term"]:

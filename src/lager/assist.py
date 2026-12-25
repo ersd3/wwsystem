@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import categories as catmod
-from . import llm, lmstudio, websearch
+from . import llm, websearch
 from . import root as rootmod
 
 SYSTEM ="""Du hilfst, elektronische Bauteile in einem privaten Lager zu erfassen.
@@ -113,13 +113,13 @@ def stage(root: Path, doc: dict, cfg: dict, step) -> None:
     """Stufe für drafts.STAGES. Ohne eingerichtete KI nur ein Hinweis; ist sie nicht
     erreichbar, scheitert die Stufe mit einem verständlichen Grund (LlmError).
 
-    Vorher lädt der Server das gewählte Modell, falls nötig (lmstudio.ensure_loaded).
+    Vorher lädt der Server das lokale Modell, falls es gebraucht wird (llm.prepare).
     """
     settings = llm.LlmSettings.from_config(cfg)
     if settings is None:
         doc["ai"] = dict(copy.deepcopy(EMPTY), note=NOT_CONFIGURED)
         return
-    lmstudio.ensure_loaded(settings.model, settings.base_url, cfg, step)
+    llm.prepare(settings, cfg, step)
     step("Die KI bildet Suchbegriffe und ordnet das Bauteil ein …")
     doc["ai"] = classify(settings, str(doc.get("input") or ""))
 

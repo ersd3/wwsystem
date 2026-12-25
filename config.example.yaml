@@ -37,12 +37,20 @@ mouser:
 # Läuft LM Studio auf diesem Rechner, lädt der Server das Modell selbst und wählt den Anteil
 # auf der Grafikkarte nach dem freien Grafikspeicher (KONZEPT.md §6d).
 llm:
+  provider: "lmstudio"      # welche KI gilt: "lmstudio" (lokal) oder "gemini" (Google)
   base_url: "http://127.0.0.1:1234/v1"
   model: "meta/muse-glimmer"
   reasoning_effort: "low"   # Denkstufe: low = kürzer nachdenken, "" = Standard des Modells
   timeout: 600              # Sekunden je Anfrage
   manage: true              # false = Modelle nur von Hand in LM Studio laden
   gpu_reserve_gb: 2.5       # so viel Grafikspeicher bleibt neben dem Modell frei
+
+# Gemini von Google als KI (kostenloser Tarif mit Tageslimit; wählbar unter „KI und Websuche“).
+# Ist das Limit erreicht, übernimmt von selbst die lokale KI aus dem Abschnitt llm.
+# Der Schlüssel aus Google AI Studio steht nur in der eigenen config.yaml, nie in Git.
+gemini:
+  api_key: ""
+  model: "gemini-3.5-flash-lite"
 
 # Websuche für die Recherche: eigene SearXNG (json in ihrer settings.yml freischalten).
 # Leer = keine Recherche im Netz.

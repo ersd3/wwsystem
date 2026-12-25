@@ -1,4 +1,8 @@
-"""Anbindung an ein lokales Sprachmodell über LM Studio (OpenAI-kompatible Schnittstelle).
+"""Anbindung an die KI: ein lokales Sprachmodell über LM Studio (OpenAI-kompatible
+Schnittstelle) oder, wenn so gewählt, Gemini von Google (gemini.py).
+
+Welche KI gilt, steht in `llm.provider`: "lmstudio" (Standard) oder "gemini". Nimmt Gemini
+gerade keine Anfrage an (Tageslimit erreicht), übernimmt die lokale KI (chat_json).
 
 Nur Standardbibliothek. Einstellungen in config.yaml unter `llm` (Vorlage: config.example.yaml):
 
@@ -42,16 +46,47 @@ class LlmError(Exception):
     for_user = True  # drafts.process zeigt den Text so, wie er ist
 
 
+PROVIDER_LOCAL = "lmstudio"
+PROVIDERS = {
+    PROVIDER_LOCAL: "LM Studio (lokal)",
+    "gemini": "Gemini (Google, kostenlos mit Tageslimit)",
+}
+
+
 @dataclass(frozen=True)
 class LlmSettings:
     base_url: str
     model: str
     reasoning_effort: str = DEFAULT_REASONING
     timeout: float = DEFAULT_TIMEOUT
+    provider: str = PROVIDER_LOCAL
+    remote: object | None = None  # gemini.GeminiSettings, wenn provider == "gemini"
+    fallback: "LlmSettings | None" = None  # die lokale KI, die bei erreichtem Limit übernimmt
+    cfg: dict | None = None  # Einstellungen des Servers, um das lokale Modell zu laden
 
     @classmethod
     def from_config(cls, cfg: dict | None) -> "LlmSettings | None":
-        """Einstellungen aus config.yaml; None, wenn die KI nicht eingerichtet ist."""
+        """Einstellungen aus config.yaml; None, wenn die KI nicht eingerichtet ist.
+
+        Ist Gemini gewählt und ein Schlüssel eingetragen, gelten die Einstellungen für Gemini,
+        mit der lokalen KI als Ausweichmöglichkeit (`fallback`). Fehlt der Schlüssel, gilt
+        die lokale KI.
+        """
+        local = local_settings(cfg)
+        if provider_of(cfg) != PROVIDER_LOCAL:
+            from . import gemini
+
+            remote = gemini.GeminiSettings.from_config(cfg)
+            if remote is not None:
+                return cls(
+                    local.base_url if local else "", remote.model, "", remote.timeout,
+                    gemini.PROVIDER, remote, local, cfg,
+                )
+        return local
+
+    @classmethod
+    def _local(cls, cfg: dict | None) -> "LlmSettings | None":
+        """Die lokale KI (LM Studio) aus config.yaml; None, wenn sie nicht eingerichtet ist."""
         section = (cfg or {}).get("llm") or {}
         if not isinstance(section, dict):
             return None
@@ -66,6 +101,80 @@ class LlmSettings:
         except (TypeError, ValueError):
             timeout = DEFAULT_TIMEOUT
         return cls(base_url, model, str(effort or "").strip(), timeout)
+
+
+def local_settings(cfg: dict | None) -> LlmSettings | None:
+    """Die lokale KI (LM Studio), auch wenn eine andere gewählt ist; None, wenn nicht eingerichtet."""
+    return LlmSettings._local(cfg)
+
+
+def provider_of(cfg: dict | None) -> str:
+    """Welche KI gewählt ist: "lmstudio" (auch ohne Angabe oder bei einer unbekannten) oder "gemini"."""
+    section = (cfg or {}).get("llm")
+    value = str(section.get("provider") or "").strip() if isinstance(section, dict) else ""
+    return value if value in PROVIDERS else PROVIDER_LOCAL
+
+
+def choose_provider(cfg: dict, provider: str, config_path: Path) -> None:
+    """Wählt die KI für alle (config.yaml und laufende Einstellung). „lokal“ meint LM Studio.
+
+    Gemini lässt sich nur wählen, wenn ein Schlüssel eingetragen ist (ValueError sonst).
+    """
+    from . import gemini
+
+    provider = {"lokal": PROVIDER_LOCAL}.get(provider, provider)
+    if provider not in PROVIDERS:
+        raise ValueError(f"Unbekannte KI „{provider}“. Möglich: {', '.join(PROVIDERS)}.")
+    if provider == gemini.PROVIDER and not gemini.configured(cfg):
+        raise ValueError(
+            "Für Gemini ist kein Schlüssel eingetragen (config.yaml: gemini.api_key, nur auf "
+            "dem Server-PC)."
+        )
+    set_section_value("llm", "provider", provider, config_path)
+    section = dict(cfg["llm"]) if isinstance(cfg.get("llm"), dict) else {}
+    section["provider"] = provider
+    cfg["llm"] = section
+
+
+def prepare(settings: LlmSettings, cfg: dict | None, step=None) -> None:
+    """Vor der ersten Anfrage einer Stufe: das lokale Modell laden, falls es gebraucht wird.
+
+    Gebraucht wird es, wenn LM Studio gewählt ist oder Gemini gerade Pause macht (dann sagt
+    ein Schritt im Fortschritt, dass die lokale KI übernimmt).
+    """
+    if settings.provider == PROVIDER_LOCAL:
+        lmstudio.ensure_loaded(settings.model, settings.base_url, cfg, step)
+        return
+    from . import gemini
+
+    if gemini.paused() and settings.fallback is not None:
+        if step is not None:
+            step(f"{gemini.pause_text()}: die lokale KI übernimmt")
+        lmstudio.ensure_loaded(settings.fallback.model, settings.fallback.base_url, cfg, step)
+
+
+def _via_gemini(settings: LlmSettings, system, user, schema, name, images) -> tuple[dict, dict]:
+    """Fragt Gemini; nimmt es gerade keine Anfrage an, antwortet die lokale KI.
+
+    Ist keine lokale KI eingerichtet, scheitert die Anfrage mit dem Grund (LlmError).
+    """
+    from . import gemini
+
+    if not gemini.paused():
+        try:
+            return gemini.chat_json(settings.remote, system, user, schema, name, images)
+        except gemini.LimitReached as e:
+            gemini.pause(e.reason, e.until)
+    local = settings.fallback
+    if local is None:
+        raise LlmError(
+            f"{gemini.pause_text()}. Eine lokale KI zum Ausweichen ist nicht eingerichtet "
+            "(config.yaml, llm.base_url)."
+        )
+    lmstudio.ensure_loaded(local.model, local.base_url, settings.cfg, None)
+    answer, info = chat_json(local, system, user, schema, name, images)
+    gemini.count_fallback()
+    return answer, dict(info, note=f"{gemini.pause_text()}: Die lokale KI hat geantwortet.")
 
 
 def _post(url: str, body: dict, timeout: float) -> dict:
@@ -105,6 +214,8 @@ def chat_json(
     können. Gibt (Antwort, Angaben) zurück; Angaben: model, seconds, tokens. Fehler als
     LlmError.
     """
+    if settings.provider != PROVIDER_LOCAL:
+        return _via_gemini(settings, system, user, schema, name, images)
     content: str | list = user
     if images:
         content = [{"type": "text", "text": user}]

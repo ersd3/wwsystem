@@ -226,6 +226,7 @@ Drei Wege führen zum selben Ergebnis im Ordner: die CLI, die Web-Oberfläche un
 | Angaben ändern | `lager part edit <Bezeichnung> --location B-07 …` | Bauteilseite, Knopf „Bearbeiten“ |
 | Umbenennen | `lager part rename <alt> "<neu>"` | Bauteilseite, Knopf „Umbenennen“ (eigene Seite) |
 | In andere Kategorie oder Unterkategorie | `lager part move <Bezeichnung> -c <kategorie> -s <Unterkategorie>` | Seite „Bearbeiten“, Felder „Kategorie“ und „Unterkategorie“ |
+| Bauteil neu ergänzen lassen | `lager draft new --teil <Bezeichnung>`, dann `lager draft save <ID>` | Bauteilseite, Knopf „Neu ergänzen“; der Vorschlag wird geprüft und mit „Bauteil aktualisieren“ übernommen (§6d, D42) |
 | Bauteil löschen | `lager part remove <Bezeichnung>` | Bauteilseite, Knopf „Löschen“, dann Rückfrage „Ja, löschen“ |
 | Papierkorb ansehen | `lager trash list` | Link „Papierkorb“ unten auf jeder Seite |
 | Aus dem Papierkorb zurückholen | `lager trash restore <ID>` | Seite „Papierkorb“, Knopf „Wiederherstellen“ |
@@ -869,6 +870,131 @@ und mehr als ein Foto soll möglich sein.
   ebenso gelesen (35 Sekunden). Im Browser bei 375 px geprüft: Knopf, Vorschaubilder,
   Herunterzählen, zweites Foto, Weiterleitung, Prüfseite mit Foto und gelesenem Text.
 
+**Stand: vorhandenes Bauteil neu ergänzen (0.16.0, D42, Wunsch von Lukas vom 2026-12-25)**
+
+Lukas möchte ein vorhandenes Bauteil neu verarbeiten lassen können, wenn das herausgesuchte
+Bild, der Titel oder die Beschreibung nicht passen.
+
+- **Knopf „Neu ergänzen“** auf der Bauteilseite, neben Bearbeiten, Umbenennen und Löschen (am
+  Handy zwei Reihen mit je zwei Knöpfen). Er führt auf eine eigene Seite: Suchbegriff
+  (Vorgabe ist die Bezeichnung; mit der vollen Bestellnummer findet Mouser ein anderes Teil
+  und damit ein anderes Bild) und, wenn Mouser eingerichtet ist, das Häkchen „Ohne Mouser“.
+- **Es entsteht ein Vorschlag für dieses Bauteil** (`target` in `draft.yaml`). Er wird wie
+  jeder andere im Hintergrund vorbereitet und geprüft; alle Werkzeuge der Prüfseite gelten
+  auch hier (anderen Treffer von Mouser übernehmen, erneut vorbereiten, ohne Mouser, anderer
+  Suchbegriff). **Am Bauteil ändert sich erst etwas beim Speichern** (Grundsatz 1).
+- **Prüfseite:** Ein Kasten nennt das Bauteil und zeigt, was sich ändern würde („Bezeichnung
+  bisher“, „Beschreibung bisher“, „Hersteller bisher“). Im Formular stehen die neuen Werte;
+  was der Vorschlag nicht liefert, bleibt vom Bauteil. Immer vom Bauteil kommen Lagerfach,
+  Menge, Kategorie und Unterkategorie. Aliase und Tags werden zusammengeführt, damit alte
+  Bezeichnungen (QR-Etiketten) nicht verloren gehen. Eigene Notizen bleiben; nur eine frühere
+  KI-Zusammenfassung wird durch die neue ersetzt. Der Knopf heißt „Bauteil aktualisieren“.
+- **Speichern** (`drafts.revise`) aktualisiert das Bauteil statt eines neuen: Angaben
+  ersetzen, bei geänderter Bezeichnung umbenennen (die alte bleibt als Alias), bei geänderter
+  Kategorie verschieben. Dateien des Vorschlags kommen dazu, außer es gibt sie im Bauteil
+  schon mit demselben Inhalt. Ein neues Bild wird das Bauteilbild, das bisherige bleibt als
+  `foto-<n>` im Ordner; das Häkchen „Das neue Bild als Bauteilbild übernehmen“ lässt sich
+  abwählen (der Vorschlag wandert dann mit dem Bild in den Papierkorb). Im Bauteil wird
+  nichts überschrieben oder gelöscht. Danach zeigt die Bauteilseite das Ergebnis.
+- **Kein Doppel:** Das Bauteil selbst gilt bei seinem Vorschlag nicht als „gibt es schon“.
+  Gehören die neue Bezeichnung oder ein Alias zu einem anderen Bauteil, wird nichts geändert.
+- **Zugänge:** Seite; CLI `lager draft new --teil <Bezeichnung> [Suchbegriff]`, danach
+  `lager draft save <ID>` (aktualisiert; was weder angegeben noch vorgeschlagen ist, bleibt);
+  API `POST /api/v1/drafts` mit `part`.
+- **Grenzen:** Ein anderes Bild kommt nur über einen anderen Treffer bei Mouser oder ein
+  eigenes Foto („Foto aufnehmen“ auf der Bauteilseite); die Recherche im Netz sucht keine
+  Bilder. Mit demselben Suchbegriff und denselben Quellen kommt meist dasselbe Ergebnis.
+- **Geprüft:** mit Attrappen in den Tests; mit echtem Mouser im Wegwerf-Lager bei 375 px:
+  IRLZ44N mit dem Suchbegriff `IRLZ44NPBF` neu ergänzt. Der Vorschlag zeigte „bisher“ und
+  die neuen Werte; nach „Bauteil aktualisieren“ hieß das Bauteil IRLZ44NPBF (Alias IRLZ44N),
+  hatte das Produktbild und das Datenblatt von Mouser dazu, Lagerfach und Menge unverändert.
+
+**Stand: Gemini als wählbare KI, die lokale KI springt ein (0.15.0, D41, Auftrag von Lukas vom 2026-12-25)**
+
+Lukas möchte ein Cloud-Modell zum Vervollständigen nutzen können. Zuerst war Claude
+(Anthropic) mit einem Kostenwächter gebaut; Lukas hat das am selben Tag zurückbauen lassen und
+stattdessen die kostenlose Gemini API gewählt, mit der lokalen KI als Rückfall, wenn das
+Tageslimit aufgebraucht ist.
+
+- **Wählbar:** Auf der Seite „KI und Websuche“ steht oben „Welche KI“: LM Studio (lokal, wie
+  bisher) oder Gemini. Die Wahl steht in `llm.provider` und gilt für alle KI-Schritte (Foto
+  lesen, Suchbegriffe, Quellen wählen und lesen, Vorausfüllen). Kennzeichnung und
+  Belegprüfung bleiben gleich.
+- **Zugang:** ein Schlüssel aus Google AI Studio, nur in der lokalen `config.yaml`
+  (`gemini.api_key`) oder in der Umgebungsvariablen `GEMINI_API_KEY`; die Seite zeigt nur, ob
+  einer eingetragen ist. Angesprochen wird die Schnittstelle `generateContent` von Google
+  direkt, ohne zusätzliches Paket (`gemini.py`). Die Antwort wird über ein Antwortschema
+  (`responseJsonSchema`) verlangt; Fotos gehen als Daten mit.
+- **Modell:** Vorgabe `gemini-3.5-flash-lite` (im echten Lauf das einzige, das zuverlässig
+  und schnell antwortete); zur Auswahl stehen `gemini-3.6-flash`, `gemini-3.8-flash` und
+  `gemini-helium`, jede andere Kennung von Google lässt sich eintragen.
+- **Limit erreicht, lokale KI übernimmt** (`llm.chat_json`): Antwortet Google mit 429
+  (Grenze erreicht) oder 503 (überlastet), macht Gemini Pause und dieselbe Anfrage geht an die
+  lokale KI. Solange die Pause läuft, wird Gemini gar nicht gefragt; danach von selbst wieder.
+  - Tageslimit: Pause bis zum Tageswechsel bei Google (Mitternacht Pazifikzeit, etwa 9 Uhr
+    deutscher Zeit).
+  - Grenze je Minute: bis zu einer Minute warten und einmal wiederholen; hilft das nicht,
+    15 Minuten Pause.
+  - Art der Grenze unklar: 15 Minuten Pause.
+  - Überlastet (503), keine Antwort binnen 60 Sekunden oder kein Netz: 2 Minuten Pause.
+  - Der Vorschlag sagt im Fortschritt „Gemini macht Pause bis … : die lokale KI übernimmt“;
+    die Seite „KI und Websuche“ zeigt die Pause und hat einen Knopf „Pause aufheben“.
+  - Ohne eingerichtete lokale KI scheitert der Vorschlag mit dem Grund; die Seite warnt davor.
+- **Andere Fehler wechseln nicht:** Ein abgelehnter Schlüssel oder ein unbekanntes Modell
+  sollen auffallen und nicht still von der lokalen KI überdeckt werden.
+- **Bewusst so:** Pause und Zähler stehen nur im Arbeitsspeicher des Servers; nach einem
+  Neustart wird Gemini wieder gefragt und macht bei erreichter Grenze sofort wieder Pause.
+  Woran sich Tages- und Minutengrenze in der Fehlerantwort unterscheiden, beschreibt Google
+  nicht; das Programm sucht nach einem Hinweis auf den Tag und rechnet sonst mit einer
+  kurzen Pause. Die wirklichen Grenzen des kostenlosen Tarifs stehen nur in Googles Konsole
+  (aistudio.google.com/rate-limit).
+- **Kosten und Datenschutz:** Kostenlos ist es nur, solange das Google-Projekt des Schlüssels
+  keine Abrechnung hat. Mit Gemini gehen Eingaben, Fotos und gelesene Seitentexte an Google.
+  Laut Googles Bedingungen (Stand 2026-12-25) gelten für Nutzer im EWR auch im kostenlosen
+  Tarif die Datenregeln des Bezahltarifs; eine Klausel dort erlaubt im EWR für Angebote an
+  andere Nutzer nur den Bezahltarif. Ob das ein privates Werkzeug für eine Person betrifft,
+  ist unklar und Lukas' Entscheidung.
+- **Zugänge:** Seite; CLI `lager ai provider <lmstudio|gemini>`, `lager ai gemini [--modell]`,
+  `lager ai status` zeigt beides.
+- **Geprüft:** mit Attrappen in den Tests (Anfrage, Grenzen, Pause, Wechsel auf die lokale KI
+  mitten im Vorschlag, Seite, CLI); die Seite bei 375 px (`tools/demo_server.py
+  --gemini-ansicht`: Platzhalter statt Schlüssel). Mit dem Platzhalter ging eine echte
+  Anfrage an Google hinaus und wurde wie erwartet abgelehnt.
+- **Echter Lauf am 2026-12-25** (Schlüssel von Lukas, `gemini-3.5-flash-lite`, je eine
+  Anfrage je Aufgabe): Google nimmt das Antwortschema aller fünf Aufgaben an. Einordnung
+  0,7 s, Foto lesen 1,9 s (nachgebautes Tütenetikett: alle sechs Zeilen richtig,
+  Suchbegriff `NE555P`), Quellen wählen 2,2 s, Seite lesen 0,6 s (Hersteller und
+  Beschreibung mit wörtlichem Beleg), Vorausfüllen 0,9 s. Zum Vergleich: das lokale Modell
+  braucht je Schritt 20 bis 40 Sekunden. Beim Vorausfüllen nannte Gemini als Aliase auch
+  verwandte, aber andere Bauteile (SE555, ICM7555): Solche Vorschläge bleiben als
+  „Vorschlag der KI“ gekennzeichnet und gehören geprüft.
+  Am selben Tag meldeten `gemini-3.8-flash` und `gemini-helium` hohe Nachfrage (503) oder
+  antworteten gar nicht (Zeitüberschreitung); `gemini-3.6-flash` brauchte 21 s für eine
+  einfache Frage. Daraufhin wurde die Vorgabe auf Flash-Lite gestellt und eine ausbleibende
+  Antwort wie eine Überlastung behandelt.
+  **Noch nicht geprüft:** wie die Fehlerantwort bei erreichtem Tageslimit wirklich aussieht,
+  wie hoch die Grenzen sind, ein ganzer Vorschlag über den Server und der Wechsel auf die
+  lokale KI mit dem echten LM Studio.
+- **Claude, zurückgebaut:** Die Fassung mit Claude (Paket `anthropic`, Budget,
+  Verbrauchsbuch) steht nicht im Repository. Was dafür nachgeschlagen wurde: Die Claude API
+  wird über ein Console-Konto mit vorab gekauftem Guthaben abgerechnet, nicht über ein
+  claude.ai-Abo; das Guthaben lässt sich nicht per Schnittstelle abfragen.
+
+**Recherche: kostenlose Cloud-Modelle (2026-12-25, Frage von Lukas)**
+
+Gesucht war ein kostenlos nutzbares Cloud-Modell, das Fotos liest, nach Schema antwortet und
+10 000 bis 30 000 Token Eingabe verträgt. Stand der Anbieterseiten vom 2026-12-25; vieles
+ändert sich schnell.
+
+| Anbieter | Kostenlos? | Eignung |
+|---|---|---|
+| Google Gemini API | ja, ohne Zahlungsdaten | **gewählt**: liest Bilder, verträgt lange Eingaben. Offen: die wirklichen Grenzen je Tag (nur in der Konsole zu sehen) und die Klausel für Nutzer im EWR |
+| OpenRouter (kostenlose Modelle) | ja, 50 Anfragen am Tag | nur zwei kostenlose Modelle mit Bild und Schema; die Auswahl wechselt, Datenschutz unklar; reicht für etwa 8 bis 16 Bauteile am Tag |
+| Groq | ja | 8 000 Token je Minute: zu wenig für die Recherche-Anfragen |
+| Cloudflare Workers AI | ja, kleines Tageskontingent | kein Modell mit Bild und Schema zugleich |
+| NVIDIA (build.nvidia.com) | ja, nur zum Ausprobieren | Grenzen und Schema-Unterstützung nicht belegt |
+| Cerebras, Mistral, Hugging Face, GitHub Models | nein (Guthaben mit Ablauf, kein freier Zugang oder eingestellt) | – |
+
 **Stand: Bauteilbild (0.14.0, D40, Auftrag von Lukas vom 2026-12-25)**
 
 Lukas möchte ein Bild je Bauteil, „damit man das Objekt schneller erkennen kann“.
@@ -1191,6 +1317,8 @@ beliebigen SQLite-Browser vollständig lesen und sinnvoll bearbeiten lassen.
 | – | Wünsche vom 2026-12-23 | ✅ Hinweis „gibt es schon im Lager“ beim Anlegen und bei Vorschlägen, größeres Notizen-Feld (0.11.0, D37); Suche nach Lagerfach mit Seite „Lagerfächer“, Foto-Ablage ohne Wartezeit und kompakter (0.12.0, D38) |
 | – | Wünsche vom 2026-12-25 | ✅ Lagerfach beim Erstellen eines Vorschlags mitgeben; „Erneut vorbereiten ohne Mouser“, bei Fotos ab dem Foto (0.13.0, D39) |
 | – | Bauteilbild (Wunsch vom 2026-12-23, Auftrag vom 2026-12-25) | ✅ Bild in Trefferliste und Bauteilseite, Produktbild von Mouser, eigene Fotos, „Als Bild“ festlegen (0.14.0, D40) |
+| – | Cloud-Modell als KI (Auftrag vom 2026-12-25) | ✅ Gemini wählbar neben LM Studio, die lokale KI springt bei erreichtem Limit ein (0.15.0, D41); alle fünf KI-Aufgaben mit echtem Gemini geprüft, ein erreichtes Tageslimit noch nicht |
+| – | Bauteil neu verarbeiten (Wunsch vom 2026-12-25) | ✅ Knopf „Neu ergänzen“ auf der Bauteilseite, Vorschlag für das vorhandene Bauteil, „Bauteil aktualisieren“ (0.16.0, D42) |
 | 3b | HTTPS mit Kamera-Scanner in der Seite und Startbildschirm (PWA) | offen |
 | 4 | MCP-Server für die Datenpflege durch lokale Agenten | geht in Schritt 7 von §6d auf |
 | 5 | Mengen ein- und ausbuchen mit Verlauf (`movements`) | offen |
@@ -1273,3 +1401,5 @@ Bauteilbild“ und D40.
 | D38 | 2026-12-23 | Suche nach Lagerfach (Wunsch von Lukas): `fach` beschränkt die Suche auf ein Fach und alles darunter (A-03 enthält A-03-2, nicht A-031); Seite „Lagerfächer“ mit allen Fächern, Link vom Lagerfach der Bauteilseite, CLI `part search -l` und `location list`, API `parts?location=` und `/locations`. Ohne neues Feld und ohne Schema für Fächer. Dazu: Die Wartezeit von fünf Sekunden nach einem Foto entfällt, erstellt wird mit dem Knopf in der Ablage (Wunsch von Lukas, ändert D36) (s. §6a, §6d) |
 | D39 | 2026-12-25 | Zwei Wünsche von Lukas nach der ersten Nutzung: (1) Beim Erstellen eines Vorschlags (getippt oder per Foto) lässt sich das Lagerfach gleich mitgeben; es steht als `location` im Vorschlag und beim Prüfen schon im Formular. (2) Neben „Erneut vorbereiten“ steht der Knopf „ohne Mouser“: Er fängt von vorn an (neuer Vorschlag mit `skip: [mouser]`, bei Fotos ab dem Lesen der Fotos, der alte in den Papierkorb); dann füllen Recherche und KI alle Felder, gekennzeichnet wie sonst. Nur Mouser lässt sich überspringen, und nur beim zweiten Versuch. Eine erste Fassung als Häkchen bei „Neu suchen“ hat Lukas verworfen (s. §6d) |
 | D40 | 2026-12-25 | Bauteilbild (Auftrag von Lukas): ein Bild je Bauteil in der Trefferliste und oben auf der Bauteilseite. Welches es ist, bestimmen die Dateinamen im Bauteil-Ordner (`images/bild.*`, sonst das erste Bild in `images/`), nicht `part.yaml` oder der Index; festlegen heißt umbenennen, das bisherige Bild bleibt als `foto-<n>` erhalten. Quellen: das Produktbild von Mouser bei einem übernommenen Treffer, eigene Fotos (Vorschlag oder „Foto aufnehmen“ auf der Bauteilseite). Ohne verkleinerte Fassungen auf dem Server und ohne Bilder aus der Recherche (Vorschlag von Claude zu Regel und Quellen; s. §6d „Stand: Bauteilbild“) |
+| D41 | 2026-12-25 | Gemini (Google, kostenloser Tarif) als wählbare zweite KI neben LM Studio (Auftrag von Lukas), direkt über `generateContent` ohne zusätzliches Paket. Ist eine Grenze erreicht (429) oder Gemini überlastet (503), macht Gemini Pause (Tageslimit: bis zum Tageswechsel bei Google) und die lokale KI übernimmt dieselbe Anfrage; danach geht es von selbst wieder an Gemini. Andere Fehler wechseln nicht. Vorher war am selben Tag Claude (Anthropic) mit Kostenwächter gebaut; Lukas hat das zurückbauen lassen (s. §6d) |
+| D42 | 2026-12-25 | Vorhandenes Bauteil neu ergänzen (Wunsch von Lukas): Der Knopf „Neu ergänzen“ legt einen Vorschlag für das Bauteil an (`target`), der wie jeder andere vorbereitet und geprüft wird. Speichern aktualisiert das Bauteil statt eines neuen (`drafts.revise`): neue Werte gehen vor, Lagerfach, Menge und Ort bleiben, Aliase und Tags werden zusammengeführt, eigene Notizen bleiben; Dateien kommen dazu, nichts wird überschrieben; ein neues Bild wird das Bauteilbild, das bisherige bleibt. Am Bauteil ändert sich nichts vor dem Speichern (s. §6d) |

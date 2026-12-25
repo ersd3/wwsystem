@@ -1,17 +1,18 @@
 # HANDOVER — Bauteile-Lagersystem „Lager“
 
-**Stand:** 2026-12-25, Version 0.14.0
+**Stand:** 2026-12-25, Version 0.16.0
 **Zuletzt bearbeitet von:** Claude Fable 5.2 (Claude Code), vorher Claude Opus 5.5
 **Vorgeschichte:** begonnen von einem lokalen LM-Studio-Agenten am 2026-11-11; die ganze Historie steht in Git.
 
 Dieses Dokument beschreibt den aktuellen Zustand. Regeln und Befehle in Kurzform stehen in
-[CLAUDE.md](CLAUDE.md), Konzept und Entscheidungen (D1–D40) in [KONZEPT.md](KONZEPT.md).
+[CLAUDE.md](CLAUDE.md), Konzept und Entscheidungen (D1–D42) in [KONZEPT.md](KONZEPT.md).
 
 ---
 
 ## 0. Einstieg für den nächsten Agenten
 
-**Stand in Git:** Alles bis Version 0.14.0 (Bauteilbild) ist committet und auf `main` gepusht.
+**Stand in Git:** Alles bis Version 0.16.0 (Gemini als wählbare KI, vorhandenes Bauteil neu
+ergänzen) ist committet und auf `main` gepusht.
 **In Arbeit ist „Automatisch ergänzen“** (KONZEPT.md §6d, D25–D37). Fertig sind: das
 Grundgerüst „Vorschlag“ (Vorbereiten im Hintergrund), die Hinweise der KI mit Modellauswahl
 für alle (der Server lädt das Modell selbst, passend zum freien Grafikspeicher), Mouser als
@@ -31,7 +32,7 @@ git status --short
 .venv\Scripts\python.exe -m pytest tests -q
 ```
 
-- `pytest` muss 663 bestandene Tests melden. Wenn nicht, zuerst das klären.
+- `pytest` muss 730 bestandene Tests melden. Wenn nicht, zuerst das klären.
 - `git status` zeigt zwei Einträge, die **absichtlich nicht eingecheckt** sind und so bleiben,
   bis Lukas entscheidet (§10): `lager/categories.yaml` (geändert) und `lager/microcontroller/`
   (neu). Nicht committen, nicht zurücksetzen, nicht löschen. Die `config.yaml` taucht nicht
@@ -87,6 +88,8 @@ Lukas verwaltet privat eine große Sammlung elektronischer Bauteile. Das System 
 | A | Automatisch ergänzen (KONZEPT.md §6d): Vorschlag aus Mouser, KiCad-Bibliothek und lokaler KI-Recherche, Prüfseite | in Arbeit: Grundgerüst „Vorschlag“ (0.8.0, von Lukas ausprobiert, Wünsche umgesetzt), Hinweise der KI mit Modellauswahl (0.9.0, mit echtem Modell geprüft), Recherche über SearXNG und Vorausfüllen durch die KI (0.9.0–0.9.2, mit echten Diensten geprüft) Mouser (0.10.0, mit echtem Schlüssel geprüft) und Foto als Eingabe (0.11.0, mit echtem Modell und nachgebautem Etikett geprüft) fertig; offen: Probe am echten Handy, KiCad/3D, MCP (§9) |
 | – | Wünsche vom 2026-12-23 (0.11.0): Hinweis „gibt es schon im Lager“, größeres Notizen-Feld | fertig; von Lukas noch nicht ausprobiert |
 | – | Wünsche vom 2026-12-23 (0.12.0): Suche nach Lagerfach (Seite „Lagerfächer“, `?fach=`), Foto-Ablage ohne Wartezeit und kompakter | fertig; von Lukas benutzt (Anmerkungen vom 2026-12-25 betrafen anderes) |
+| – | Vorhandenes Bauteil neu ergänzen: Knopf auf der Bauteilseite, Vorschlag, „Bauteil aktualisieren“ (0.16.0, D42) | fertig, mit echtem Mouser im Wegwerf-Lager geprüft; von Lukas noch nicht ausprobiert |
+| – | Gemini als wählbare KI, die lokale KI springt bei erreichtem Limit ein (0.15.0, D41) | gebaut; alle fünf KI-Aufgaben mit echtem Gemini geprüft (Schlüssel von Lukas, 2026-12-25); ein erreichtes Tageslimit und der Wechsel auf das echte LM Studio sind noch nicht geprüft. Eine Fassung mit Claude war gebaut und ist auf Lukas' Wunsch wieder entfernt |
 | – | Bauteilbild (0.14.0, D40): Bild in Trefferliste und Bauteilseite, Produktbild von Mouser, eigene Fotos, „Als Bild“ | fertig; von Lukas noch nicht ausprobiert |
 | – | Wünsche vom 2026-12-25 (0.13.0): Lagerfach beim Erstellen eines Vorschlags mitgeben; Knopf „ohne Mouser“ neben „Erneut vorbereiten“ (fängt von vorn an, bei Fotos ab dem Foto) | fertig; die erste Fassung (Häkchen bei „Neu suchen“) hat Lukas verworfen; die jetzige hat er noch nicht ausprobiert |
 | 3b | HTTPS mit Kamera-Scanner in der Seite und Startbildschirm | offen |
@@ -270,6 +273,35 @@ lassen, (B) KiCad-Dateien als Bibliothek bereitstellen.
     `websearch.fetch_image` (prüft den Inhalt, höchstens 5 MB, nur öffentliche Adressen).
   - **Foto aufnehmen** auf der Bauteilseite: zweites Formular mit `data-auto-upload` und
     `data-shrink`; `lagerShrink` in `app.js` ist jetzt eine gemeinsame Funktion.
+- **0.15.0 (2026-12-25, Auftrag von Lukas, D41): Gemini als wählbare KI.** Geändert:
+  `gemini.py` (neu), `llm.py`, `assist.py`, `photo.py`, `cli.py`, `server/app.py`, Vorlage
+  `ai_settings.html`, `style.css`, `tests/test_gemini.py` (neu), `tests/conftest.py`,
+  `tools/demo_server.py`, `config.example.yaml`, Doku. Kein neues Paket.
+  - `llm.provider` wählt die KI. `LlmSettings.from_config` liefert bei `gemini`
+    Einstellungen mit `remote` (GeminiSettings) und `fallback` (die lokale KI);
+    `llm.chat_json` fragt dann Gemini und bei `gemini.LimitReached` die lokale KI
+    (`_via_gemini`); `llm.prepare` lädt das lokale Modell nur, wenn es gebraucht wird.
+  - `gemini.py`: `chat_json` (generateContent mit `responseJsonSchema`), Deutung von 429
+    und 503 (`_limit`, `LimitReached`), Pause und Zähler im Arbeitsspeicher (`pause`,
+    `paused`, `resume`, `next_reset`), `overview` für Seite und CLI; `_post` ist die
+    einzige Stelle ins Netz.
+  - Seite „KI und Websuche“: „Welche KI“, Abschnitt „Gemini (Google)“ mit Stand, Pause,
+    „Pause aufheben“ und Modellwahl.
+  - `tools/demo_server.py --gemini-ansicht`: die Seite mit Platzhalter-Schlüssel ansehen.
+  - Vorher am selben Tag gebaut und auf Lukas' Wunsch entfernt: Claude (Anthropic) mit
+    Kostenwächter. Davon steht nichts im Repository.
+- **0.16.0 (2026-12-25, Wunsch von Lukas, D42): vorhandenes Bauteil neu ergänzen.** Geändert:
+  `drafts.py`, `cli.py`, `server/app.py`, `server/schemas.py`, Vorlagen `redo.html` (neu),
+  `part.html`, `draft.html`, `_drafts.html`, `_icons.html`, `style.css`, `tests/test_revise.py`
+  (neu), `tests/test_manage.py`, `README.md`, Doku.
+  - Kern: `drafts.create_for_part` (Vorschlag mit `target`), `drafts.revise` (übernimmt in
+    das vorhandene Bauteil; nichts wird überschrieben oder gelöscht).
+  - Seite: Knopf „Neu ergänzen“ (`/p/<teil>/neu-ergaenzen`, Vorlage `redo.html`); Prüfseite
+    mit „bisher“-Kasten und „Bauteil aktualisieren“; `_keep_from_part` belegt das Formular
+    (neue Werte vor, Fach, Menge und Ort vom Bauteil, Aliase und Tags zusammengeführt,
+    eigene Notizen bleiben); `_revise_from_form` speichert.
+  - CLI `lager draft new --teil`, `lager draft save` erkennt die Überarbeitung; API
+    `POST /api/v1/drafts` mit `part`.
 
 ## 3. Arbeitsregeln
 
@@ -320,6 +352,7 @@ Python 3.14 ist für das Benutzerkonto installiert. Das venv liegt in `.venv` (n
 | `lager draft prepare <ID>` | Vorschlag noch einmal vorbereiten, z. B. nachdem LM Studio gestartet wurde |
 | `lager draft cancel <ID>` | Vorbereiten abbrechen; danach von Hand ergänzen |
 | `lager draft new --foto <Datei> [--foto <Datei>]` | Vorschlag aus bis zu vier Fotos (Bauteil, Verpackung, Etikett der Tüte): Die KI liest daraus den Suchbegriff |
+| `lager draft new --teil <Bezeichnung> ["<Suchbegriff>"]` | Vorschlag für ein vorhandenes Bauteil („Neu ergänzen“); `lager draft save <ID>` aktualisiert es dann: Angegebenes und Vorgeschlagenes ersetzt, alles andere bleibt |
 | `lager draft retry <ID> ["<Suchbegriff>"] [--ohne-mouser]` | von vorn anfangen: neuer Vorschlag (Fotos und Lagerfach kommen mit), der alte in den Papierkorb. Ohne Suchbegriff werden Fotos neu gelesen; `--ohne-mouser` lässt Mouser aus (Recherche und KI füllen alles) |
 | `lager draft new "<Eingabe>" -l <Fach>` (auch mit `--foto`) | das Lagerfach gleich mitgeben; `lager draft save` übernimmt es, wenn `--location` fehlt |
 | `lager part new … [--trotzdem]`, `lager draft save … [--trotzdem]` | legen nichts an, wenn es das Bauteil unter einem Alias schon gibt; `--trotzdem` legt es doch an |
@@ -327,6 +360,9 @@ Python 3.14 ist für das Benutzerkonto installiert. Das venv liegt in `.venv` (n
 | `lager ai models`, `lager ai use <Modell> [--denkstufe low\|standard]`, `lager ai status` | Modelle in LM Studio mit Anteil auf der Grafikkarte; Modell für alle wählen; Stand von KI, SearXNG und Mouser (nur ob ein Schlüssel eingetragen ist) |
 | `lager ai searxng <Adresse>` | Adresse der eigenen SearXNG speichern und prüfen (`""` schaltet die Recherche ab) |
 | `python tools/demo_server.py --ki` | Wegwerf-Lager mit KI, Websuche und Mouser aus der eigenen `config.yaml` (Abschnitte `llm`, `websearch`, `mouser`); in `.claude/launch.json` als `lager-demo-ki` auf Port 8766 |
+| `lager ai provider <lmstudio\|gemini>` | wählt, welche KI Vorschläge vorbereitet |
+| `lager ai gemini [--modell <Kennung>]` | zeigt Gemini (Schlüssel eingetragen?, Modell, lokale KI zum Ausweichen) oder ändert das Modell |
+| `python tools/demo_server.py --gemini-ansicht` | Wegwerf-Lager mit Platzhalter-Schlüssel: die Seite „KI und Websuche“ mit Gemini ansehen (`lager-demo-gemini`, Port 8768); Google lehnt Anfragen damit ab |
 | `python tools/demo_server.py --mouser` | Wegwerf-Lager nur mit Mouser (ohne KI, in Sekunden fertig): Trefferlisten ansehen; `lager-demo-mouser` auf Port 8767 |
 | `python tools/probelauf.py mouser [Begriff …] [--exakt]` | Mouser-Schlüssel prüfen, Trefferlisten ansehen (Schlüssel aus `config.yaml`, wird nie ausgegeben) |
 | `python tools/probelauf.py modell [--model ID] [--bild PFAD] [--json DATEI] [--denken niedrig]` | ein geladenes Modell über LM Studio auf Tempo und Güte testen |
@@ -378,6 +414,10 @@ src/lager/
                     ins eigene Netz (check_public_url); _open ist die einzige Netz-Stelle
   research.py       Recherche-Stufe: queries_for, Auswahl durch die KI, Datenblatt laden,
                     Lesen mit Belegprüfung (verify), clean; füllt nur Lücken (NOT_NEEDED)
+  gemini.py         Gemini (Google) als KI: GeminiSettings, chat_json (generateContent),
+                    LimitReached, Pause und Zähler (pause, paused, resume, next_reset),
+                    overview, save_model; _post ist die einzige Stelle, die zu Google geht
+                    (in Tests gesperrt)
   images.py         Bauteilbild: main_image (Regel nach Dateinamen), set_main_image
                     (umbenennen), pictures_in, detect (Bildformat nach Inhalt)
   photo.py          Fotos als Eingabe: detect, check (Bildformat nach Inhalt), read, stage
@@ -437,6 +477,8 @@ tests/
   test_duplicates.py     „Gibt es schon im Lager“: Kern, Seiten, API, CLI; Höhe des Notizen-Felds
   test_locations.py      Suche nach Lagerfach: Kern, Startseite, Seite „Lagerfächer“, API, CLI
   test_images.py         Bauteilbild: Regel, Festlegen, Trefferliste, Bauteilseite, API, CLI, Bild laden
+  test_gemini.py         Gemini: Zugang, Anfrage, Grenzen und Pause, Wechsel auf die lokale KI, Seite, CLI
+  test_revise.py         Neu ergänzen: Vorschlag für ein vorhandenes Bauteil, Übernehmen, Seiten, API, CLI
 tools/
   demo_server.py         Wegwerf-Lager mit Server für Sichtprüfungen im Browser (§7a); --ki mit LM Studio,
                          Websuche und Mouser; --mouser nur mit Mouser
@@ -456,6 +498,18 @@ config.yaml              Einstellungen dieses Rechners (nicht in Git, wird aus d
   Ordner mit Präfix `_` oder `.` ignoriert der Scanner (`_vorlage`, `_papierkorb`, `_entwuerfe`,
   `.lager`).
   Dateien: PDFs direkt im Bauteil-Ordner, `3d/`, `kicad/`, `images/` für die anderen Arten.
+- **Überarbeitung (D42):** `target` in `draft.yaml` ist die Bezeichnung des vorhandenen
+  Bauteils, das der Vorschlag überarbeitet (fehlt bei neuen Bauteilen). Speichern geht dann
+  über `drafts.revise` statt `parts.create_part`: `move_part` (umbenennen, verschieben),
+  `update_part` (nur genannte Felder), Dateien dazu (gleicher Inhalt wird übersprungen,
+  gleicher Name bekommt eine Nummer), neues Bild über `images.set_main_image`. `retry_with`
+  und `restart` geben `target` weiter. Gibt es das Bauteil nicht mehr, lässt sich der
+  Vorschlag nur verwerfen.
+- **Welche KI (D41):** `llm.provider` in `config.yaml`: `lmstudio` (auch ohne Angabe) oder
+  `gemini`. Abschnitt `gemini`: `api_key` (nur lokal), `model`. Gilt Gemini, bleibt der
+  Abschnitt `llm` die lokale KI zum Ausweichen. `gemini.LimitReached` (429, 503) führt zur
+  Pause und zum Wechsel; jeder andere Fehler ist ein `LlmError` ohne Wechsel. Hat die
+  lokale KI für Gemini geantwortet, tragen die Angaben der Antwort einen `note`.
 - **Bauteilbild (D40):** ergibt sich aus den Dateinamen, steht in keiner Datei:
   `images/bild.<jpg|jpeg|png|webp|gif>`, sonst das erste Bild in `images/` (natürlich
   sortiert), sonst das erste Bild im Ordner (`images.main_image`). Das Bauteil nennt es im
@@ -594,6 +648,27 @@ config.yaml              Einstellungen dieses Rechners (nicht in Git, wird aus d
 - **Leeres Dateifeld:** Browser schicken es als leeren Text; deshalb `FormFiles` in `app.py`.
 - **SQLite und Threads:** Verbindung in der Route öffnen (`open_index`), nicht per `Depends`.
 - **Echte `config.yaml`:** Server-Tests übergeben immer `config_path` aus der Fixture.
+- **Der Ordner „laufendes System“ benutzt Code und `config.yaml` des Projektordners.** Lukas
+  startet den Server aus einer Kopie des Projekts (eigener Ordner mit kopierter `.venv`).
+  Deren `lager.exe` ruft aber das Python der ursprünglichen `.venv` auf, und dort ist das
+  Paket „editierbar“ auf `src/` des Projektordners eingetragen. Gelesen wird deshalb die
+  `config.yaml` im Projektordner (`config.CONFIG_PATH`), nicht die in der Kopie; Änderungen
+  an der Kopie (Code oder Einstellungen) wirken nicht. So blieb am 2026-12-25 ein in der
+  Kopie eingetragener Gemini-Schlüssel ohne Wirkung. Prüfen: `python -c "import
+  lager.config as c; print(c.CONFIG_PATH)"` mit dem Python, das den Server startet. Eine
+  unabhängige Kopie bräuchte eine eigene `.venv` (`python -m venv`, dann `pip install -r
+  requirements.txt -e .` in der Kopie); ob Lukas das will, ist offen (§10).
+- **Gemini-Modelle sind unterschiedlich erreichbar:** Am 2026-12-25 hingen Anfragen an
+  `gemini-3.8-flash` ohne Fehlermeldung, bis die Zeit ablief. Eine ausbleibende Antwort
+  gilt deshalb wie 503 als „überlastet“ (lokale KI übernimmt). Bei Problemen zuerst ein
+  anderes Modell probieren; `GET /v1beta/models` mit dem Schlüssel listet die Kennungen.
+- **Gemini-Schlüssel:** steht nur in Lukas' lokaler `config.yaml` (`gemini.api_key`) und
+  geht im Kopf der Anfrage mit (`x-goog-api-key`), nie in der Adresse. Nie ausgeben. Die
+  Pause von Gemini lebt im Arbeitsspeicher (`gemini._state`): Tests setzen sie über
+  `conftest.py` zurück und stellen die Uhr mit der Fixture `clock`.
+- **Googles Fehlerantwort bei erreichtem Limit ist nicht dokumentiert** (nur 429
+  RESOURCE_EXHAUSTED). `gemini._limit` rät die Art aus dem Text (`PerDay`, `retryDelay`).
+  Nach dem ersten echten Limit die Antwort ansehen und die Deutung nachschärfen.
 - **Geheimnisse:** Der Mouser-Schlüssel steht nur in Lukas' lokaler `config.yaml`
   (`mouser.api_key`). Nie ausgeben, nie in Doku, Tests oder Commit-Nachrichten schreiben.
   Er steht in der Adresse jeder Anfrage an Mouser: Fehler von `urllib` deshalb nie mit der
@@ -720,6 +795,23 @@ Was sich bewährt hat:
 - **Geprüft:** `pytest` → 625 Tests bestehen (darunter Mouser 52, Recherche 32, Fotos 35,
   „gibt es schon“ und Notizen 25, Lagerfächer 26). Das PDF-Lesen wird mit einem im Test
   erzeugten echten PDF geprüft.
+- **0.16.0 geprüft (2026-12-25):** `pytest` 730 (Neu ergänzen 20). Mit echtem Mouser
+  (`--mouser`, 375 px): vier Knöpfe in zwei Reihen, Seite „neu ergänzen“, Prüfseite mit
+  „bisher“-Kasten und „Bauteil aktualisieren“; IRLZ44N wurde zu IRLZ44NPBF mit Produktbild
+  und Datenblatt, Alias, Lagerfach und Menge blieben. Kein Überlauf, keine Fehler in Konsole
+  und Server-Protokoll. **Nicht geprüft:** an Lukas' Lager; mit KI (Gemini oder lokal) über
+  den Server; das abgewählte Bild-Häkchen im Browser (nur in Tests).
+- **0.15.0 geprüft (2026-12-25):** `pytest` 710 (Gemini 47). Seite „KI und Websuche“ bei
+  375 px mit `--gemini-ansicht` (Auswahl, Stand, Warnung ohne lokale KI, Modellwahl, kein
+  Überlauf, Schlüssel nirgends sichtbar). Mit dem Platzhalter-Schlüssel ging eine echte
+  Anfrage an Google hinaus: abgelehnt („lehnt den Schlüssel für Gemini ab“).
+  **Echter Lauf mit dem Schlüssel von Lukas** (fünf einzelne Anfragen, eine je Aufgabe,
+  `gemini-3.5-flash-lite`): Schema angenommen, Antworten in 0,6 bis 2,2 s, Testetikett
+  vollständig gelesen (KONZEPT.md §6d). `gemini-3.8-flash` und `gemini-helium` waren an dem
+  Tag überlastet oder antworteten nicht; deshalb ist Flash-Lite die Vorgabe.
+  **Nicht geprüft:** ein ganzer Vorschlag über den Server mit Gemini, die Fehlerantwort bei
+  erreichtem Tageslimit und der Wechsel auf die lokale KI mit dem echten LM Studio (Modell
+  laden, während Gemini Pause macht).
 - **0.14.0 geprüft (2026-12-25):** `pytest` 663 (Bauteilbild 33, Mouser 57). Mit echtem
   Mouser (`--mouser`, 375 px): Vorschlag NE555P lädt das Produktbild (WebP, 150 × 150),
   nach dem Speichern steht es in der Trefferliste (56 px) und oben auf der Bauteilseite;
@@ -874,6 +966,11 @@ man erkennt, dass er fertig ist.
    **Als Nächstes, nach Absprache mit Lukas:**
    - **Rückmeldung zur Foto-Funktion einarbeiten,** sobald Lukas sie am Handy benutzt hat
      (Zahl der Fotos, Lesbarkeit echter Bauteile, Ablage auf dem Handy).
+   - **Neu ergänzen: fertig** (0.16.0, D42), siehe KONZEPT.md §6d „Stand: vorhandenes Bauteil neu
+     ergänzen“. Offen: Rückmeldung von Lukas (reichen die Möglichkeiten für ein anderes Bild?).
+   - **Gemini als KI: gebaut** (0.15.0, D41), siehe KONZEPT.md §6d „Stand: Gemini“. Der
+     Schlüssel ist eingetragen und die fünf Aufgaben sind echt geprüft. Offen: ein erreichtes
+     Tageslimit beobachten und `gemini._limit` daran nachschärfen (§8).
    - **Bauteilbild: fertig** (0.14.0, D40), siehe KONZEPT.md §6d „Stand: Bauteilbild“. Offen:
      Rückmeldung von Lukas (Größe in der Liste, leere Plätze, Qualität der Bilder von Mouser).
 2. **Rückmeldung von Lukas zu 0.7.0 bis 0.13.0 einarbeiten,** sobald er die Knöpfe, den
@@ -913,6 +1010,14 @@ man erkennt, dass er fertig ist.
 - **Foto als Eingabe:** Reichen
   vier Fotos? Soll der Knopf auch in die Kopfzeile? Soll am Handy auch die Galerie gehen
   (heute öffnet der Knopf nur die Kamera)?
+- **Neu ergänzen:** Soll die Recherche bei Bauteilen ohne Mouser-Treffer auch ein Bild im Netz
+  suchen? Sollen mehrere Bauteile auf einmal neu ergänzt werden können (z. B. alle ohne Bild)?
+- **Laufendes System:** Soll die Kopie, aus der Lukas den Server startet, unabhängig werden
+  (eigene `.venv`, eigene `config.yaml`), oder soll der Server künftig direkt aus dem
+  Projektordner gestartet werden? Heute läuft Ersteres dem Anschein nach, Letzteres wirklich.
+- **Gemini:** Welches Modell auf Dauer? Soll der Vorschlag sichtbar machen, welche KI ihn
+  vorbereitet hat (heute nur am Modellnamen und im Fortschritt)? Ist die Klausel in
+  Googles Bedingungen für Nutzer im EWR für Lukas in Ordnung (KONZEPT.md §6d)?
 - **Bauteilbild:** Sollen Bauteile ohne Bild in der Liste einen leeren Platz behalten (heute
   ja, sobald ein Bauteil der Liste ein Bild hat)? Sollen für die Liste verkleinerte
   Fassungen erzeugt werden (bräuchte das Paket Pillow)? Soll die Recherche bei Teilen ohne

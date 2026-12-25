@@ -5,8 +5,83 @@
     <h1>KI und Websuche</h1>
     <p class="lead-small">Gilt für das ganze Lager, auf allen Geräten.</p>
 
+    <section aria-labelledby="anbieter-titel">
+      <h2 id="anbieter-titel">Welche KI</h2>
+      <form action="/einstellungen/ki/anbieter" method="post" class="stack">
+        <fieldset class="models">
+          <legend>Wer bereitet Vorschläge vor?</legend>
+          {% for wert, text in anbieter_wahl.items() %}
+          {% set gesperrt = schreibschutz or (wert == "gemini" and not gemini.eingerichtet) %}
+          <label class="model-option">
+            <input type="radio" name="anbieter" value="{{ wert }}"{% if anbieter == wert %} checked{% endif %}{% if gesperrt %} disabled{% endif %}>
+            <span class="model-main">
+              <span class="part">{{ text }}</span>
+              {% if wert == "gemini" %}
+              <span class="meta">{% if not gemini.eingerichtet %}nicht eingerichtet: Schlüssel fehlt{% else %}ist das Limit erreicht, übernimmt die lokale KI{% endif %}</span>
+              {% else %}
+              <span class="meta">läuft auf diesem PC, nichts verlässt das Haus</span>
+              {% endif %}
+            </span>
+          </label>
+          {% endfor %}
+        </fieldset>
+        {% if not schreibschutz %}<button type="submit">Übernehmen</button>{% endif %}
+      </form>
+    </section>
+
+    <section aria-labelledby="gemini-titel">
+      <h2 id="gemini-titel">Gemini (Google)</h2>
+      <p>
+        {% if gemini.eingerichtet %}<span class="status status-ready">Schlüssel eingetragen</span>
+        {% else %}<span class="status">nicht eingerichtet</span>{% endif %}
+        {% if gemini.aktiv and not gemini.pause %}<span class="status status-ready">bereitet Vorschläge vor</span>{% endif %}
+        {% if gemini.pause %}<span class="status status-failed">macht Pause</span>{% endif %}
+      </p>
+      {% if gemini.pause %}
+      <div class="notice" role="status">
+        <p>{{ gemini.pause }}. {% if gemini.lokale_ki %}Solange übernimmt die lokale KI.{% else %}Eine lokale KI zum Ausweichen ist nicht eingerichtet: Vorschläge scheitern bis dahin.{% endif %}</p>
+        {% if not schreibschutz %}
+        <form action="/einstellungen/ki/gemini/weiter" method="post">
+          <button type="submit" class="quiet">Pause aufheben</button>
+        </form>
+        {% endif %}
+      </div>
+      {% endif %}
+      <p class="meta">
+        Heute {{ gemini.anfragen_heute }} {{ "Anfrage" if gemini.anfragen_heute == 1 else "Anfragen" }} an Gemini{% if gemini.ausgewichen_heute %},
+        {{ gemini.ausgewichen_heute }} hat die lokale KI übernommen{% endif %} (gezählt seit dem Start des Servers).
+      </p>
+      {% if gemini.eingerichtet and not gemini.lokale_ki %}
+      <p class="trash-problem">Es ist keine lokale KI eingerichtet. Ist das Limit von Gemini erreicht, kann nichts übernehmen.</p>
+      {% endif %}
+      <form action="/einstellungen/ki/gemini" method="post" class="stack">
+        <label for="gemini_modell">Modell</label>
+        <select id="gemini_modell" name="modell"{% if schreibschutz %} disabled{% endif %}>
+          {% if gemini.modell not in gemini_modelle %}<option value="{{ gemini.modell }}" selected>{{ gemini.modell }}</option>{% endif %}
+          {% for kennung, text in gemini_modelle.items() %}
+          <option value="{{ kennung }}"{% if gemini.modell == kennung %} selected{% endif %}>{{ text }}</option>
+          {% endfor %}
+        </select>
+        <label for="gemini_eigenes">oder eine andere Kennung von Google</label>
+        <input id="gemini_eigenes" type="text" name="eigenes" value="" placeholder="z. B. gemini-3.6-flash"
+               autocomplete="off" autocapitalize="off" spellcheck="false"{% if schreibschutz %} disabled{% endif %}>
+        {% if not schreibschutz %}<button type="submit">Speichern</button>{% endif %}
+      </form>
+      <p class="hint">
+        Benutzt wird der kostenlose Tarif der Gemini API. Er hat Grenzen je Minute und je Tag; deine
+        stehen unter <a href="{{ gemini_grenzen }}" target="_blank" rel="noopener noreferrer">aistudio.google.com/rate-limit</a>.
+        Ist die Tagesgrenze erreicht, macht Gemini Pause bis zum Tageswechsel bei Google (etwa 9 Uhr
+        deutscher Zeit) und die lokale KI übernimmt von selbst. Der Schlüssel aus Google AI Studio
+        steht nur in der config.yaml auf dem Server-PC unter <code>gemini.api_key</code>; er lässt
+        sich hier weder ansehen noch ändern. Mit Gemini gehen Eingaben, Fotos und gelesene
+        Seitentexte an Google. Kostenlos ist es nur, solange das Google-Projekt des Schlüssels
+        keine Abrechnung hat.
+      </p>
+    </section>
+
     <section aria-labelledby="modell-titel">
       <h2 id="modell-titel">Modell</h2>
+      {% if anbieter != "lmstudio" and gemini.aktiv %}<p class="hint">Mit Gemini als KI ist dies das lokale Modell, das bei erreichtem Limit übernimmt.</p>{% endif %}
       {% if lms_problem %}<p class="notice">{{ lms_problem }}</p>{% endif %}
       {% if gpu %}<p class="hint">Grafikkarte jetzt: {{ gpu.free }} von {{ gpu.total }} GB frei.</p>{% endif %}
       <form action="/einstellungen/ki" method="post" class="stack">

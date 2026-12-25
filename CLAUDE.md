@@ -79,6 +79,10 @@ lesende Befehle, die Tests oder `tools/demo_server.py` nehmen (HANDOVER.md §7a)
   danach wieder entladen und stoppen (HANDOVER.md §7, „LM Studio bei Lukas“).
 - **Fotos in Tests** sind wenige Bytes mit dem richtigen Dateianfang (`JPEG`, `PNG` in
   `test_photo.py`); die KI, die sie „liest“, ist die Attrappe `fake_llm` (Aufgabe `foto`).
+- **Gemini:** Tests fragen Google nie (`gemini._post` ist in `conftest.py` gesperrt, die
+  Pause wird je Test zurückgesetzt; Attrappen `google` und `local` in `test_gemini.py`). Der
+  Schlüssel (`gemini.api_key`) steht wie der von Mouser nur in der lokalen `config.yaml`.
+  Die Seite ohne echten Schlüssel ansehen: `tools/demo_server.py --gemini-ansicht`.
 - **Mouser-Schlüssel:** steht nur in der lokalen `config.yaml` (`mouser.api_key`). Nie
   ausgeben, nie in Code, Doku, Tests oder Commit-Nachrichten. Fehlermeldungen von
   `mouser.py` nennen die Adresse der Anfrage nicht, weil der Schlüssel darin steht.

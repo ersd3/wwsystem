@@ -34,9 +34,11 @@
        title="Bild groß öffnen"><img src="/files/{{ (teil.path ~ '/' ~ teil.image) | urlencode }}" alt="Bild von {{ teil.part }}"></a>
     {% endif %}
     {% if not schreibschutz %}
-    <nav class="actions" aria-label="Bauteil ändern">
+    <nav class="actions actions-4" aria-label="Bauteil ändern">
       <a class="action" href="/p/{{ teil.part | urlencode }}/bearbeiten">{{ icons.edit() }}<span>Bearbeiten</span></a>
       <a class="action" href="/p/{{ teil.part | urlencode }}/umbenennen">{{ icons.rename() }}<span>Umbenennen</span></a>
+      {# Beschreibung, Hersteller, Datenblatt und Bild noch einmal suchen lassen (D42). #}
+      <a class="action" href="/p/{{ teil.part | urlencode }}/neu-ergaenzen">{{ icons.refresh() }}<span>Neu ergänzen</span></a>
       <a class="action danger" href="/p/{{ teil.part | urlencode }}/loeschen">{{ icons.trash() }}<span>Löschen</span></a>
     </nav>
     {% endif %}

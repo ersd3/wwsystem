@@ -220,6 +220,7 @@ class Draft(BaseModel):
     image: str = ""  # Datei des Vorschlags, die beim Speichern das Bauteilbild wird
     location: str = ""  # Lagerfach, das beim Erstellen mitgegeben wurde (kein Vorschlag)
     skip: List[str] = []  # ausgelassene Stufen, z. B. ["mouser"]
+    target: str = ""  # vorhandenes Bauteil, das dieser Vorschlag überarbeitet; leer = neues Bauteil
     path: str  # relativ zum Lager-Root
     fields: Dict[str, DraftField]  # part, category, subcategory, name, manufacturer, aliases, tags, notes
     files: List[DraftFile]
@@ -237,8 +238,9 @@ class DraftList(BaseModel):
 
 
 class NewDraft(BaseModel):
-    input: str  # Name, Bestellnummer oder Suchbegriff
+    input: str = ""  # Name, Bestellnummer oder Suchbegriff; mit `part` darf es fehlen
     location: str = ""  # Lagerfach gleich mitgeben; steht beim Prüfen schon im Formular
+    part: str = ""  # Bezeichnung eines vorhandenen Bauteils: Vorschlag zu dessen Überarbeitung
 
 
 class DraftRetry(BaseModel):

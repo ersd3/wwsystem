@@ -97,9 +97,32 @@
       {% endif %}
     </div>
     {% endif %}
+    {% if entwurf.target %}
+    <div class="notice" role="status">
+      {% if ziel %}
+      <p>
+        <strong>Überarbeitung von <a href="/p/{{ ziel.part | urlencode }}">{{ ziel.part }}</a>.</strong>
+        Beim Speichern werden die Angaben dieses Bauteils ersetzt; neue Dateien kommen dazu.
+        Bis dahin bleibt es, wie es ist.
+      </p>
+      {% if bisher %}
+      <dl class="ai-list">
+        {% for b in bisher %}<dt>{{ b.feld }} bisher</dt><dd>{{ b.alt }}</dd>{% endfor %}
+      </dl>
+      {% else %}
+      <p>Bezeichnung, Beschreibung und Hersteller sind dieselben wie bisher.</p>
+      {% endif %}
+      {% else %}
+      <p>
+        Das Bauteil „{{ entwurf.target }}“, zu dem dieser Vorschlag gehört, gibt es nicht mehr.
+        Der Vorschlag lässt sich nur noch verwerfen.
+      </p>
+      {% endif %}
+    </div>
+    {% endif %}
     <div class="confirm">
       <p>
-        Noch ist nichts gespeichert. Prüfe und ergänze die Werte, dann „Bauteil anlegen“.
+        Noch ist nichts gespeichert. Prüfe und ergänze die Werte, dann „{{ "Bauteil aktualisieren" if entwurf.target else "Bauteil anlegen" }}“.
         Unter einem vorgeschlagenen Wert steht, woher er kommt.
       </p>
       <p class="hint">
@@ -306,7 +329,14 @@
     <h2>Werte</h2>
     <form action="/vorschlag/{{ entwurf.id }}" method="post" enctype="multipart/form-data" class="stack">
       {% include "_part_fields.html" %}
-      <button type="submit">Bauteil anlegen</button>
+      {% if entwurf.target and entwurf.image %}
+      <input type="hidden" name="bild_gefragt" value="1">
+      <label class="check">
+        <input type="checkbox" name="bild_uebernehmen" value="1" checked>
+        <span>Das neue Bild als Bauteilbild übernehmen (das bisherige bleibt im Ordner)</span>
+      </label>
+      {% endif %}
+      <button type="submit">{{ "Bauteil aktualisieren" if entwurf.target else "Bauteil anlegen" }}</button>
     </form>
     <form action="/vorschlag/{{ entwurf.id }}/verwerfen" method="post" class="discard">
       <button type="submit" class="quiet with-icon">{{ icons.trash() }}<span>Vorschlag verwerfen</span></button>
