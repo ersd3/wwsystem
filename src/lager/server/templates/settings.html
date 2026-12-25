@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Einstellungen – Lager{% endblock %}
+{% block main %}
+  {# Einstellungen des Desktop-Layouts (Menü links, dritter Eintrag). Hier steht am PC, was am
+     Handy im Fußteil der Lager-Seite steht (_footer.html); das Formular für den Lager-Ordner
+     ist dieselbe Datei (_root_form.html). #}
+  <article class="detail settings-page">
+    <h1>Einstellungen</h1>
+
+    <h2>Lager-Ordner</h2>
+    <p><span class="path">{{ lager_root }}</span></p>
+    <p class="hint">
+      {{ index.teile }} {{ "Bauteil" if index.teile == 1 else "Bauteile" }} · {{ index.dateien }} {{ "Datei" if index.dateien == 1 else "Dateien" }} ·
+      eingelesen {{ index.aufgebaut_am | replace('T', ' ') | replace('Z', ' UTC') }}
+    </p>
+    {% include "_root_form.html" %}
+
+    <h2>KI und Websuche</h2>
+    <p><a href="/einstellungen/ki">KI, Modell und Websuche einstellen</a></p>
+
+    <h2>Papierkorb</h2>
+    <p>
+      <a href="/papierkorb">Papierkorb öffnen</a>{% if papierkorb_anzahl %} ·
+      {{ papierkorb_anzahl }} {{ "Eintrag" if papierkorb_anzahl == 1 else "Einträge" }}{% endif %}
+    </p>
+
+    <h2>Etiketten</h2>
+    <p><a href="/etiketten">QR-Etiketten drucken</a></p>
+
+    {% if token_aktiv %}
+    <h2>Schreibschutz</h2>
+    <p>
+      {% if schreibschutz %}Schreibschutz aktiv · <a href="/anmelden">Anmelden</a>
+      {% else %}Angemeldet · <a href="/anmelden">Abmelden</a>{% endif %}
+    </p>
+    {% endif %}
+
+    <h2>Über</h2>
+    <p>Lager {{ version }} · <a href="/docs">API</a></p>
+  </article>
+{% endblock %}

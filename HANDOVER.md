@@ -1,18 +1,18 @@
 # HANDOVER — Bauteile-Lagersystem „Lager“
 
-**Stand:** 2026-12-25, Version 0.17.0
+**Stand:** 2026-12-25, Version 0.18.0
 **Zuletzt bearbeitet von:** Claude Fable 5.2 (Claude Code), vorher Claude Opus 5.5
 **Vorgeschichte:** begonnen von einem lokalen LM-Studio-Agenten am 2026-11-11; die ganze Historie steht in Git.
 
 Dieses Dokument beschreibt den aktuellen Zustand. Regeln und Befehle in Kurzform stehen in
-[CLAUDE.md](CLAUDE.md), Konzept und Entscheidungen (D1–D43) in [KONZEPT.md](KONZEPT.md).
+[CLAUDE.md](CLAUDE.md), Konzept und Entscheidungen (D1–D45) in [KONZEPT.md](KONZEPT.md).
 
 ---
 
 ## 0. Einstieg für den nächsten Agenten
 
-**Stand in Git:** Alles bis Version 0.17.0 (Prüfseite entschlackt, Fußteil nur auf der
-Startseite) ist committet und auf `main` gepusht.
+**Stand in Git:** Alles bis Version 0.18.0 (Symbol-Knöpfe auf der Prüfseite, Desktop-Layout
+mit Menü links) ist committet und auf `main` gepusht.
 **In Arbeit ist „Automatisch ergänzen“** (KONZEPT.md §6d, D25–D37). Fertig sind: das
 Grundgerüst „Vorschlag“ (Vorbereiten im Hintergrund), die Hinweise der KI mit Modellauswahl
 für alle (der Server lädt das Modell selbst, passend zum freien Grafikspeicher), Mouser als
@@ -32,7 +32,7 @@ git status --short
 .venv\Scripts\python.exe -m pytest tests -q
 ```
 
-- `pytest` muss 733 bestandene Tests melden. Wenn nicht, zuerst das klären.
+- `pytest` muss 736 bestandene Tests melden. Wenn nicht, zuerst das klären.
 - `git status` zeigt zwei Einträge, die **absichtlich nicht eingecheckt** sind und so bleiben,
   bis Lukas entscheidet (§10): `lager/categories.yaml` (geändert) und `lager/microcontroller/`
   (neu). Nicht committen, nicht zurücksetzen, nicht löschen. Die `config.yaml` taucht nicht
@@ -88,6 +88,8 @@ Lukas verwaltet privat eine große Sammlung elektronischer Bauteile. Das System 
 | A | Automatisch ergänzen (KONZEPT.md §6d): Vorschlag aus Mouser, KiCad-Bibliothek und lokaler KI-Recherche, Prüfseite | in Arbeit: Grundgerüst „Vorschlag“ (0.8.0, von Lukas ausprobiert, Wünsche umgesetzt), Hinweise der KI mit Modellauswahl (0.9.0, mit echtem Modell geprüft), Recherche über SearXNG und Vorausfüllen durch die KI (0.9.0–0.9.2, mit echten Diensten geprüft) Mouser (0.10.0, mit echtem Schlüssel geprüft) und Foto als Eingabe (0.11.0, mit echtem Modell und nachgebautem Etikett geprüft) fertig; offen: Probe am echten Handy, KiCad/3D, MCP (§9) |
 | – | Wünsche vom 2026-12-23 (0.11.0): Hinweis „gibt es schon im Lager“, größeres Notizen-Feld | fertig; von Lukas noch nicht ausprobiert |
 | – | Wünsche vom 2026-12-23 (0.12.0): Suche nach Lagerfach (Seite „Lagerfächer“, `?fach=`), Foto-Ablage ohne Wartezeit und kompakter | fertig; von Lukas benutzt (Anmerkungen vom 2026-12-25 betrafen anderes) |
+| – | Desktop-Layout: Menü links mit Startseite, Lager, Einstellungen; Handy unverändert (0.18.0, D45) | erste Fassung fertig, bei 1280 px und 375 px geprüft; Inhalt der Startseite ist ein Vorschlag, Lukas hat ihn noch nicht gesehen |
+| – | Knopfzeile der Prüfseite als farbige Symbole (0.18.0, D44) | fertig; das Symbol für „ohne Mouser“ (durchgestrichener Einkaufswagen) ist ein Versuch |
 | – | Prüfseite entschlackt: Erklärkasten weg, Suchbegriff über „Erneut vorbereiten“ / „ohne Mouser“, alle Knöpfe in einer Zeile am Seitenende; Fußteil nur auf der Startseite (0.17.0, D43) | fertig, im Wegwerf-Lager bei 375 px geprüft; von Lukas noch nicht ausprobiert |
 | – | Vorhandenes Bauteil neu ergänzen: Knopf auf der Bauteilseite, Vorschlag, „Bauteil aktualisieren“ (0.16.0, D42) | fertig, mit echtem Mouser im Wegwerf-Lager geprüft; von Lukas noch nicht ausprobiert |
 | – | Gemini als wählbare KI, die lokale KI springt bei erreichtem Limit ein (0.15.0, D41) | gebaut; alle fünf KI-Aufgaben mit echtem Gemini geprüft (Schlüssel von Lukas, 2026-12-25); ein erreichtes Tageslimit und der Wechsel auf das echte LM Studio sind noch nicht geprüft. Eine Fassung mit Claude war gebaut und ist auf Lukas' Wunsch wieder entfernt |
@@ -291,6 +293,23 @@ lassen, (B) KiCad-Dateien als Bibliothek bereitstellen.
   - `tools/demo_server.py --gemini-ansicht`: die Seite mit Platzhalter-Schlüssel ansehen.
   - Vorher am selben Tag gebaut und auf Lukas' Wunsch entfernt: Claude (Anthropic) mit
     Kostenwächter. Davon steht nichts im Repository.
+- **0.18.0 (2026-12-25, Wünsche von Lukas, D44 und D45): Symbol-Knöpfe, Desktop-Layout.**
+  Geändert: `server/app.py`, Vorlagen `base.html`, `draft.html`, `_icons.html`, `_footer.html`,
+  `start.html` (neu), `settings.html` (neu), `_root_form.html` (neu), `style.css`,
+  `tests/test_server.py`, `test_drafts.py`, `test_mouser.py`, `test_photo.py`, `test_revise.py`,
+  `test_labels.py`, `README.md`, Doku.
+  - Knopfzeile: Klassen `.act`, `.act-discard` (rot), `.act-retry` (gelb), `.act-save` (grün,
+    `margin-left: auto`); Symbole `check`, `retry`, `cart`, `cart_off` in `_icons.html`. Die
+    Knöpfe haben keinen Text mehr: Tests suchen `aria-label`.
+  - Menü: `<nav class="side">` in `base.html`, sichtbar ab 960 px (`style.css`, am Ende).
+    Der aktive Eintrag ergibt sich aus `request.url.path` (`/start` → Startseite,
+    `/einstellungen…` und `/anmelden` → Einstellungen, alles andere → Lager). Kopfzeile,
+    `main` und Fußteil stecken in `<div class="page">`.
+  - Neue Routen `GET /start` (`start.html`, Zahl der Fächer aus `search.list_locations`)
+    und `GET /einstellungen` (`settings.html`). `_root_form.html` ist das Formular für den
+    Lager-Ordner, eingebunden vom Fußteil und von den Einstellungen.
+  - Stolperstein: Jede Seite enthält jetzt drei `<svg class="icon">` vom Menü. Wer in
+    Tests `<svg` zählt (QR-Codes), zieht sie ab (`_count_codes` in `test_labels.py`).
 - **0.17.0 (2026-12-25, Wunsch von Lukas, D43): Prüfseite entschlackt.** Geändert:
   `server/app.py`, Vorlagen `draft.html`, `retry.html` (neu), `style.css`, `photo.py` und
   `drafts.py` (nur Hinweistexte), `tests/test_drafts.py`, `test_mouser.py`, `test_photo.py`, Doku.
@@ -811,6 +830,12 @@ Was sich bewährt hat:
 - **Geprüft:** `pytest` → 625 Tests bestehen (darunter Mouser 52, Recherche 32, Fotos 35,
   „gibt es schon“ und Notizen 25, Lagerfächer 26). Das PDF-Lesen wird mit einem im Test
   erzeugten echten PDF geprüft.
+- **0.18.0 geprüft (2026-12-25):** `pytest` 736. Im Wegwerf-Lager (`--mouser`): bei 1280 px
+  Menü links, aktiver Eintrag auf Startseite, Lager und Einstellungen richtig, kein Fußteil,
+  kein Überlauf; Knopfzeile rot, gelb, gelb, grün. Bei 375 px kein Menü, Kopfzeile wie
+  bisher, alle vier Knöpfe in einer Zeile, der grüne speichert. Keine Fehler im
+  Server-Protokoll. **Nicht geprüft:** Drucken der Etiketten mit dem neuen Gerüst (nur die
+  Regel in `style.css`); helles Design; an Lukas' Lager.
 - **0.17.0 geprüft (2026-12-25):** `pytest` 733. Mit echtem Mouser (`--mouser`): Prüfseite
   ohne Erklärkasten; Knopfzeile am Seitenende, am PC (1024 px) eine Zeile, bei 375 px zwei
   Reihen; „Bauteil aktualisieren“ aus der Zeile speichert; Klick auf „ohne Mouser“ zeigt die
@@ -988,6 +1013,10 @@ man erkennt, dass er fertig ist.
    **Als Nächstes, nach Absprache mit Lukas:**
    - **Rückmeldung zur Foto-Funktion einarbeiten,** sobald Lukas sie am Handy benutzt hat
      (Zahl der Fotos, Lesbarkeit echter Bauteile, Ablage auf dem Handy).
+   - **Desktop-Layout: erste Fassung** (0.18.0, D45), siehe KONZEPT.md §6d „Stand: Symbol-Knöpfe
+     und Desktop-Layout“. Als Nächstes Rückmeldung von Lukas einholen: Was soll auf der
+     Startseite stehen? Soll der PC auf der Startseite statt im Lager landen? Soll die Breite
+     am PC besser genutzt werden (die Inhaltsspalte ist weiter 720 px)?
    - **Prüfseite entschlackt: fertig** (0.17.0, D43), siehe KONZEPT.md §6d „Stand: Prüfseite
      entschlackt“. Lukas will weitere kleine Design-Entscheidungen angehen; offen ist z. B. die
      lange Trefferliste von Mouser (bei „NE555“ rund 2000 px am Handy vor den Werten).
@@ -1035,6 +1064,9 @@ man erkennt, dass er fertig ist.
 - **Foto als Eingabe:** Reichen
   vier Fotos? Soll der Knopf auch in die Kopfzeile? Soll am Handy auch die Galerie gehen
   (heute öffnet der Knopf nur die Kamera)?
+- **Desktop-Layout:** Inhalt der Startseite; ob `/` am PC zur Startseite führen soll; ob der
+  Papierkorb im Menü zu „Lager“ oder zu „Einstellungen“ zählt (jetzt: Lager); ob das
+  Symbol für „ohne Mouser“ passt.
 - **Neu ergänzen:** Soll die Recherche bei Bauteilen ohne Mouser-Treffer auch ein Bild im Netz
   suchen? Sollen mehrere Bauteile auf einmal neu ergänzt werden können (z. B. alle ohne Bild)?
 - **Laufendes System:** Soll die Kopie, aus der Lukas den Server startet, unabhängig werden

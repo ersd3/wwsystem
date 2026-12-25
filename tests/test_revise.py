@@ -234,7 +234,8 @@ def test_pruefseite_einer_ueberarbeitung(client, lager_voll):
     assert '<option value="mosfets" selected>' in page
     # Aliase und Tags werden zusammengeführt, damit alte Bezeichnungen nicht verloren gehen.
     assert 'name="aliase" value="IRLZ44NTR, IRLZ44N PBF"' in page and 'name="tags" value="n-kanal, to-220"' in page
-    assert ">Bauteil aktualisieren</button>" in page and ">Bauteil anlegen</button>" not in page
+    assert 'class="act act-save" aria-label="Bauteil aktualisieren" title="Bauteil aktualisieren">' in page
+    assert 'aria-label="Bauteil anlegen"' not in page
     assert 'name="bild_uebernehmen" value="1" checked' in page
     assert "Gibt es schon im Lager" not in page  # es ist dasselbe Bauteil
 

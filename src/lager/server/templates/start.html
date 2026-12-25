@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Startseite – Lager{% endblock %}
+{% block main %}
+  {# Startseite des Desktop-Layouts (Menü links, erster Eintrag): Überblick über das Lager und
+     die kürzesten Wege. Alle Zahlen kommen aus dem Index; nichts davon ist geschätzt. #}
+  <article class="detail">
+    <h1>Startseite</h1>
+    <ul class="tiles">
+      <li><a class="tile" href="/"><strong>{{ index.teile }}</strong><span>{{ "Bauteil" if index.teile == 1 else "Bauteile" }}</span></a></li>
+      <li><a class="tile" href="/faecher"><strong>{{ faecher }}</strong><span>{{ "Lagerfach" if faecher == 1 else "Lagerfächer" }}</span></a></li>
+      <li><a class="tile" href="/neu#vorschlaege"><strong>{{ vorschlaege_bereit }}</strong><span>{{ "Vorschlag" if vorschlaege_bereit == 1 else "Vorschläge" }} zum Prüfen</span></a></li>
+      <li><a class="tile" href="/papierkorb"><strong>{{ papierkorb_anzahl }}</strong><span>im Papierkorb</span></a></li>
+    </ul>
+
+    <h2>Kategorien</h2>
+    {% if kategorien %}
+    <nav class="chips" aria-label="Kategorien">
+      {% for k in kategorien %}
+      <a class="chip" href="/?kategorie={{ k.id | urlencode }}">{{ k.label }} <span class="count">{{ k.parts }}</span></a>
+      {% endfor %}
+    </nav>
+    {% else %}
+    <p class="empty">Noch keine Kategorien.</p>
+    {% endif %}
+
+    {% if not schreibschutz %}
+    <h2>Neu</h2>
+    <p><a class="button-link" href="/neu">Neues Bauteil anlegen</a></p>
+    {% endif %}
+    <p class="hint">
+      {{ index.dateien }} {{ "Datei" if index.dateien == 1 else "Dateien" }} im Lager ·
+      eingelesen {{ index.aufgebaut_am | replace('T', ' ') | replace('Z', ' UTC') }}
+    </p>
+  </article>
+{% endblock %}

@@ -1111,6 +1111,23 @@ def page_search(
     return _search_page(request, q, kategorie, hinweis=hinweis, teil=teil, fach=fach)
 
 
+@pages.get("/start", response_class=HTMLResponse)
+def page_start(request: Request):
+    """Startseite des Desktop-Layouts: Überblick über das Lager (Menü links, erster Eintrag)."""
+    with open_index(request) as conn:
+        context = _page_context(request, conn)
+        context["faecher"] = len(searchmod.list_locations(conn)["faecher"])
+    return templates.TemplateResponse(request, "start.html", context)
+
+
+@pages.get("/einstellungen", response_class=HTMLResponse)
+def page_settings(request: Request):
+    """Einstellungen des Desktop-Layouts: was am Handy im Fußteil der Lager-Seite steht."""
+    with open_index(request) as conn:
+        context = _page_context(request, conn)
+    return templates.TemplateResponse(request, "settings.html", context)
+
+
 @pages.get("/faecher", response_class=HTMLResponse)
 def page_locations(request: Request):
     """Alle Lagerfächer mit ihren Bauteilen: was liegt wo (Wunsch von Lukas, 2026-12-23)."""

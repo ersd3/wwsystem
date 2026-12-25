@@ -373,7 +373,7 @@ def test_neu_suchen_auf_der_seite(server, lager_voll, monkeypatch):
     (old,) = drafts.entries(lager_voll)
     page = client.get(f"/vorschlag/{old.id}").text
     assert photo.NOTHING_READ in page and "unter „Erneut vorbereiten“ selbst eingeben" in page
-    assert ">Erneut vorbereiten</button>" in page and "<details" not in page.split("<main")[1].split("</main>")[0]
+    assert 'class="act act-retry" aria-label="Erneut vorbereiten" title="Erneut vorbereiten">' in page and "<details" not in page.split("<main")[1].split("</main>")[0]
     step = client.get(f"/vorschlag/{old.id}/erneut").text
     assert 'name="eingabe" value=""' in step
     assert "Bleibt der Suchbegriff leer, liest die KI das Foto noch einmal." in step
@@ -586,7 +586,7 @@ def test_erneut_ohne_mouser_faengt_beim_foto_an(server, lager_voll, monkeypatch)
     app.state.worker.run_once()
     assert [name for name, _ in calls].count("foto") == 2
     page = client.get(f"/vorschlag/{new.id}").text
-    assert 'aria-label="Erneut vorbereiten mit Mouser">Erneut mit Mouser</button>' in page and 'name="mouser" value="mit"' in page
+    assert 'class="act act-retry" aria-label="Erneut vorbereiten mit Mouser" title="Erneut vorbereiten mit Mouser">' in page and 'name="mouser" value="mit"' in page
     step = client.get(f"/vorschlag/{new.id}/erneut", params={"mouser": "mit"}).text
     assert "<h1>Erneut vorbereiten mit Mouser</h1>" in step
     assert "Bleibt der Suchbegriff, wie er ist, liest die KI das Foto noch einmal." in step

@@ -503,14 +503,17 @@ def test_vorschlag_im_hintergrund(phone, app, lager_voll):
     # Die Prüfseite kommt ohne Erklärkasten aus; „Erneut vorbereiten“ führt zum Suchbegriff.
     assert "Noch ist nichts gespeichert" not in ready and "Gelb markierte Werte" not in ready
     assert f'<form action="/vorschlag/{draft.id}/erneut" method="get">' in ready
-    assert ">Erneut vorbereiten</button>" in ready and "<details" not in ready
+    assert 'class="act act-retry" aria-label="Erneut vorbereiten" title="Erneut vorbereiten">' in ready and "<details" not in ready
     # Alle Knöpfe stehen in einer Zeile am Ende: speichern, verwerfen, erneut vorbereiten.
     row = ready.split('<div class="draft-actions">')[1].split("</div>")[0]
     assert ready.count('class="draft-actions"') == 1 and "</form>" in ready.split('<div class="draft-actions">')[0]
-    assert '<button type="submit" form="werte">Bauteil anlegen</button>' in row
-    assert f'action="/vorschlag/{draft.id}/verwerfen"' in row and 'aria-label="Vorschlag verwerfen"' in row
+    # Farbige Symbol-Knöpfe: links rot verwerfen, gelb erneut vorbereiten, ganz rechts grün speichern.
+    assert '<button type="submit" form="werte" class="act act-save" aria-label="Bauteil anlegen" title="Bauteil anlegen">' in row
+    assert f'action="/vorschlag/{draft.id}/verwerfen"' in row and 'class="act act-discard" aria-label="Vorschlag verwerfen"' in row
     assert f'action="/vorschlag/{draft.id}/erneut"' in row
-    assert '<form id="werte" ' in ready and ready.count("Bauteil anlegen</button>") == 1
+    assert row.index("act-discard") < row.index("act-retry") < row.index("act-save")
+    assert row.count("<svg") == row.count("<button") == 3  # ohne Mouser gibt es hier nicht
+    assert '<form id="werte" ' in ready and ready.count('form="werte"') == 1
     assert "<footer>" not in ready
 
 

@@ -871,6 +871,40 @@ und mehr als ein Foto soll möglich sein.
   ebenso gelesen (35 Sekunden). Im Browser bei 375 px geprüft: Knopf, Vorschaubilder,
   Herunterzählen, zweites Foto, Weiterleitung, Prüfseite mit Foto und gelesenem Text.
 
+**Stand: Symbol-Knöpfe und Desktop-Layout (0.18.0, D44 und D45, Wünsche von Lukas vom 2026-12-25)**
+
+*Knopfzeile der Prüfseite (D44).* Die vier Knöpfe am Ende von „Vorschlag prüfen“ sind
+Symbole auf deckender Farbe, ohne Beschriftung, in einer Zeile auch am Handy:
+
+- ganz links **rot die Mülltonne**: Vorschlag verwerfen;
+- **gelb der links drehende Pfeil**: erneut vorbereiten (führt zur Seite mit dem Suchbegriff);
+- **gelb der durchgestrichene Einkaufswagen**: erneut vorbereiten ohne Mouser. Das Symbol ist
+  ein Versuch, Lukas wusste noch keines. Nach einem Versuch ohne Mouser zeigt der erste gelbe
+  Knopf statt des Pfeils den Einkaufswagen („mit Mouser“);
+- ganz rechts **grün der Haken**, breiter als die anderen: Bauteil anlegen bzw. aktualisieren.
+
+Der Name jedes Knopfs steht in `aria-label` und `title` (am PC als Tooltip beim Zeigen).
+Die Farben sind in hellem und dunklem Design dieselben.
+
+*Desktop-Layout (D45).* Ab 960 px Breite steht links ein Menü mit drei Einträgen:
+**Startseite**, darunter abgesetzt **Lager** und **Einstellungen**. Darunter (Handy, schmale
+Fenster) ist es unsichtbar; die mobile Seite bleibt, wie sie war.
+
+- **Startseite** (`/start`, neu): Kacheln mit Zahlen aus dem Index (Bauteile, Lagerfächer,
+  Vorschläge zum Prüfen, Papierkorb), die Kategorien mit Zahl, „Neues Bauteil anlegen“. Der
+  Inhalt ist ein erster Vorschlag; Lukas hat nur gesagt, dass es sie geben soll.
+- **Lager** (`/`): die Trefferliste wie bisher. Dazu zählen alle Seiten des Lagers
+  (Bauteil, Neues Bauteil, Fächer, Papierkorb, Vorschlag).
+- **Einstellungen** (`/einstellungen`, neu): Lager-Ordner mit „Ordner neu einlesen“ und
+  „Lager-Ordner ändern“, Links zu „KI und Websuche“, Papierkorb und Etiketten, An-/Abmelden,
+  Version. Das ist, was am Handy im Fußteil der Lager-Seite steht.
+- Am PC entfällt deshalb der Fußteil unter der Lager-Seite, und „Lager“ steht nicht mehr
+  in der Kopfzeile, sondern im Menü. Beim Drucken (Etiketten) gibt es kein Menü.
+- **Offen:** Die Adresse `/` zeigt weiter das Lager, damit sich am Handy nichts ändert. Wer
+  am PC die Adresse des Servers öffnet, landet also im Lager, nicht auf der Startseite.
+- **Geprüft:** Tests; im Wegwerf-Lager bei 1280 px (Menü, alle drei Seiten, Knopfzeile) und
+  bei 375 px (kein Menü, Knopfzeile in einer Zeile, Speichern über den grünen Knopf).
+
 **Stand: Prüfseite entschlackt (0.17.0, D43, Wunsch von Lukas vom 2026-12-25)**
 
 Lukas: Auf „Vorschlag prüfen“ steht zu viel, das Prüfen fällt schwer.
@@ -1436,3 +1470,5 @@ Bauteilbild“ und D40.
 | D41 | 2026-12-25 | Gemini (Google, kostenloser Tarif) als wählbare zweite KI neben LM Studio (Auftrag von Lukas), direkt über `generateContent` ohne zusätzliches Paket. Ist eine Grenze erreicht (429) oder Gemini überlastet (503), macht Gemini Pause (Tageslimit: bis zum Tageswechsel bei Google) und die lokale KI übernimmt dieselbe Anfrage; danach geht es von selbst wieder an Gemini. Andere Fehler wechseln nicht. Vorher war am selben Tag Claude (Anthropic) mit Kostenwächter gebaut; Lukas hat das zurückbauen lassen (s. §6d) |
 | D42 | 2026-12-25 | Vorhandenes Bauteil neu ergänzen (Wunsch von Lukas): Der Knopf „Neu ergänzen“ legt einen Vorschlag für das Bauteil an (`target`), der wie jeder andere vorbereitet und geprüft wird. Speichern aktualisiert das Bauteil statt eines neuen (`drafts.revise`): neue Werte gehen vor, Lagerfach, Menge und Ort bleiben, Aliase und Tags werden zusammengeführt, eigene Notizen bleiben; Dateien kommen dazu, nichts wird überschrieben; ein neues Bild wird das Bauteilbild, das bisherige bleibt. Am Bauteil ändert sich nichts vor dem Speichern (s. §6d) |
 | D43 | 2026-12-25 | Prüfseite entschlackt (Wunsch von Lukas): Der Erklärkasten oben entfällt. Das aufklappbare „Falscher Suchbegriff? Mit einem anderen neu suchen“ entfällt; stattdessen führen „Erneut vorbereiten“ und „ohne Mouser“ auf eine kleine Seite mit dem Suchbegriff, und erst dort startet die Vorbereitung. Speichern, Verwerfen, „Erneut vorbereiten“ und „ohne Mouser“ stehen in einer Zeile am Ende der Seite. Der Fußteil (Stand, Lager-Ordner, Papierkorb, Einstellungen) steht nur noch unter der Startseite (s. §6d) |
+| D44 | 2026-12-25 | Knopfzeile der Prüfseite als Symbole auf deckender Farbe (Wunsch von Lukas): ganz links rot die Mülltonne (verwerfen), gelb der links drehende Pfeil (erneut vorbereiten), gelb der durchgestrichene Einkaufswagen (ohne Mouser, ein Versuch), ganz rechts grün der Haken (anlegen bzw. aktualisieren). Keine Beschriftung; der Name steht in `aria-label` und `title` (s. §6d) |
+| D45 | 2026-12-25 | Desktop-Layout (Wunsch von Lukas): ab 960 px ein Menü links mit „Startseite“ (`/start`), darunter „Lager“ (`/`) und „Einstellungen“ (`/einstellungen`). Die mobile Seite bleibt unverändert; deshalb zeigt `/` weiter das Lager. Am PC entfällt der Fußteil, sein Inhalt steht unter „Einstellungen“ (s. §6d) |

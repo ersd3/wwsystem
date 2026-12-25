@@ -124,6 +124,9 @@ Dann im Browser `http://127.0.0.1:8080` öffnen. Die API-Beschreibung steht unte
 - **Dateien hinzufügen:** auf der Seite des Bauteils, ganz unten. Eine oder mehrere Dateien
   auswählen; das Hochladen startet von selbst und zeigt einen Fortschrittsbalken.
 - **Datei löschen:** Knopf „✕“ neben der Datei. Sie wandert in den Papierkorb des Lagers.
+- **Am PC:** Ab 960 px Fensterbreite steht links ein Menü mit „Startseite“ (Überblick),
+  „Lager“ und „Einstellungen“. Was unten „im Fußbereich“ heißt, steht dort unter
+  „Einstellungen“; am Handy bleibt es im Fußbereich der Lager-Seite.
 - **Papierkorb:** Link unten auf der Startseite. Dort lässt sich Gelöschtes wiederherstellen.
 - **QR-Etiketten:** siehe unten.
 - **Schreibschutz:** Ist in der `config.yaml` ein `write_token` gesetzt, muss man sich im

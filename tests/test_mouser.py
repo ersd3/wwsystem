@@ -699,8 +699,8 @@ def test_erneut_vorbereiten_ohne_mouser_auf_der_seite(server, lager_voll, shop):
     (old,) = drafts.entries(lager_voll)
     page = client.get(f"/vorschlag/{old.id}").text
     # Zwei Knöpfe nebeneinander; beide führen erst zur Seite mit dem Suchbegriff.
-    assert ">Erneut vorbereiten</button>" in page
-    assert 'aria-label="Erneut vorbereiten ohne Mouser">ohne Mouser</button>' in page
+    assert 'class="act act-retry" aria-label="Erneut vorbereiten" title="Erneut vorbereiten">' in page
+    assert 'class="act act-retry" aria-label="Erneut vorbereiten ohne Mouser" title="Erneut vorbereiten ohne Mouser">' in page
     assert '<input type="hidden" name="mouser" value="ohne">' in page
     assert 'name="ohne_mouser"' not in page
     assert "Falscher Suchbegriff?" not in page and "Neu suchen" not in page
@@ -727,7 +727,7 @@ def test_erneut_vorbereiten_ohne_mouser_auf_der_seite(server, lager_voll, shop):
     page = client.get(f"/vorschlag/{new.id}").text
     assert mouser.SKIPPED in page and 'name="lagerfach" value="A-03-2"' in page
     assert drafts.load(lager_voll, new.id).source("part") == {"kind": "input"}  # nichts von Mouser
-    assert 'aria-label="Erneut vorbereiten mit Mouser">Erneut mit Mouser</button>' in page and 'name="mouser" value="mit"' in page
+    assert 'class="act act-retry" aria-label="Erneut vorbereiten mit Mouser" title="Erneut vorbereiten mit Mouser">' in page and 'name="mouser" value="mit"' in page
 
     # Zurück: „mit Mouser“ fängt wieder von vorn an und fragt Mouser.
     client.post(f"/vorschlag/{new.id}/erneut", data={"mouser": "mit"})
@@ -793,7 +793,7 @@ def test_ohne_schluessel_kein_knopf_ohne_mouser(client, app, lager_voll):
     (draft,) = drafts.entries(lager_voll)
     page = client.get(f"/vorschlag/{draft.id}").text
     # Den einfachen Knopf gibt es immer: Über ihn lässt sich der Suchbegriff ändern.
-    assert "ohne Mouser" not in page and ">Erneut vorbereiten</button>" in page
+    assert "ohne Mouser" not in page and 'class="act act-retry" aria-label="Erneut vorbereiten" title="Erneut vorbereiten">' in page
 
 
 def test_api_und_cli_ohne_mouser(server, lager_voll, shop, monkeypatch):

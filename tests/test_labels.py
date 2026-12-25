@@ -334,6 +334,11 @@ def test_set_public_url_ohne_passende_zeile(tmp_path):
 # ------------------------------------------------------ Seite /etiketten
 
 
+def _count_codes(html):
+    """QR-Codes auf der Seite; die Symbole des Menüs (class="icon") zählen nicht."""
+    return html.count("<svg") - html.count('<svg class="icon"')
+
+
 def _count_labels(html):
     return html.count('<div class="label"') + html.count('<div class="label stacked"')
 
@@ -353,7 +358,7 @@ def test_seite_etiketten_alle_bauteile_mit_vorschlag(client):
     assert "width:38mm;height:21mm" in page.text
     assert '<div class="label-name"' in page.text
     assert "Fach A-03-2" in page.text
-    assert page.text.count("<svg") == 4
+    assert _count_codes(page.text) == 4
 
 
 def test_druckregeln_stehen_nur_auf_der_etiketten_seite(client):

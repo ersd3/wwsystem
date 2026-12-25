@@ -10,6 +10,19 @@
   {% block head %}{% endblock %}
 </head>
 <body>
+  {# Menü links: nur auf breiten Bildschirmen (style.css, ab 960 px). Am Handy bleibt es
+     unsichtbar und die Seite, wie sie war. Welcher Eintrag gilt, ergibt sich aus der Adresse. #}
+  {% import "_icons.html" as menue_icons %}
+  {% set pfad = request.url.path %}
+  {% set menue = "start" if pfad == "/start" else ("einstellungen" if pfad.startswith("/einstellungen") or pfad == "/anmelden" else "lager") %}
+  <nav class="side" aria-label="Hauptmenü">
+    <span class="side-brand">Lager</span>
+    <a class="side-link{% if menue == "start" %} is-active{% endif %}" href="/start"{% if menue == "start" %} aria-current="page"{% endif %}>{{ menue_icons.home() }}<span>Startseite</span></a>
+    <hr class="side-line">
+    <a class="side-link{% if menue == "lager" %} is-active{% endif %}" href="/"{% if menue == "lager" %} aria-current="page"{% endif %}>{{ menue_icons.box() }}<span>Lager</span></a>
+    <a class="side-link{% if menue == "einstellungen" %} is-active{% endif %}" href="/einstellungen"{% if menue == "einstellungen" %} aria-current="page"{% endif %}>{{ menue_icons.sliders() }}<span>Einstellungen</span></a>
+  </nav>
+  <div class="page">
   <header class="top">
     <a class="brand" href="/">Lager</a>
     <form class="search" action="/" method="get" role="search">
@@ -45,5 +58,6 @@
   </main>
 
   {% block footer %}{% endblock %}
+  </div>
 </body>
 </html>

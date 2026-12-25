@@ -11,16 +11,20 @@
    „ohne Mouser“ (und danach „mit Mouser“) fängt von vorn an: neuer Vorschlag, bei Fotos ab
    dem Lesen der Fotos. #}
 {% macro erneut(entwurf, mouser_aktiv) %}
+  {% import "_icons.html" as icons %}
   {% set ohne = "mouser" in entwurf.skip %}
+  {# Gelb: noch einmal versuchen. Der Pfeil lässt denselben Weg noch einmal laufen; nach
+     einem Versuch ohne Mouser steht hier der Einkaufswagen („mit Mouser“). #}
+  {% set text = "Erneut vorbereiten mit Mouser" if ohne else "Erneut vorbereiten" %}
   <form action="/vorschlag/{{ entwurf.id }}/erneut" method="get">
     {% if ohne %}<input type="hidden" name="mouser" value="mit">{% endif %}
-    <button type="submit" class="quiet"{% if ohne %} aria-label="Erneut vorbereiten mit Mouser"{% endif %}>{{ "Erneut mit Mouser" if ohne else "Erneut vorbereiten" }}</button>
+    <button type="submit" class="act act-retry" aria-label="{{ text }}" title="{{ text }}">{{ icons.cart() if ohne else icons.retry() }}</button>
   </form>
   {% if mouser_aktiv or ohne %}
+  {# Durchgestrichener Einkaufswagen: ohne den Händler Mouser. #}
   <form action="/vorschlag/{{ entwurf.id }}/erneut" method="get">
     <input type="hidden" name="mouser" value="ohne">
-    {# Kurz beschriftet, damit beide Knöpfe am Handy nebeneinander passen. #}
-    <button type="submit" class="quiet" aria-label="Erneut vorbereiten ohne Mouser">ohne Mouser</button>
+    <button type="submit" class="act act-retry" aria-label="Erneut vorbereiten ohne Mouser" title="Erneut vorbereiten ohne Mouser">{{ icons.cart_off() }}</button>
   </form>
   {% endif %}
 {% endmacro %}
@@ -292,15 +296,17 @@
       </label>
       {% endif %}
     </form>
-    {# Alle Knöpfe des Vorschlags in einer Zeile am Ende der Seite. Der erste gehört über
-       form="werte" zum Formular oben und speichert; „Erneut vorbereiten“ ändert auch den
-       Suchbegriff. #}
+    {# Alle Knöpfe des Vorschlags in einer Zeile am Ende der Seite, als farbige Symbole (Wunsch
+       von Lukas): ganz links rot die Mülltonne (verwerfen), gelb „Erneut vorbereiten“ (dort
+       lässt sich auch der Suchbegriff ändern), ganz rechts grün der Haken. Er gehört über
+       form="werte" zum Formular oben und speichert. Der Name steht in aria-label und title. #}
+    {% set speichern = "Bauteil aktualisieren" if entwurf.target else "Bauteil anlegen" %}
     <div class="draft-actions">
-      <button type="submit" form="werte">{{ "Bauteil aktualisieren" if entwurf.target else "Bauteil anlegen" }}</button>
       <form action="/vorschlag/{{ entwurf.id }}/verwerfen" method="post">
-        <button type="submit" class="quiet with-icon" aria-label="Vorschlag verwerfen">{{ icons.trash() }}<span>Verwerfen</span></button>
+        <button type="submit" class="act act-discard" aria-label="Vorschlag verwerfen" title="Vorschlag verwerfen">{{ icons.trash() }}</button>
       </form>
       {{ erneut(entwurf, mouser_aktiv) }}
+      <button type="submit" form="werte" class="act act-save" aria-label="{{ speichern }}" title="{{ speichern }}">{{ icons.check() }}</button>
     </div>
     <p class="hint">Ein verworfener Vorschlag liegt im <a href="/papierkorb">Papierkorb</a>.</p>
     {% endif %}

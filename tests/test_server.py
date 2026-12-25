@@ -182,3 +182,57 @@ def test_fussteil_nur_auf_der_startseite(client, lager_voll):
         assert "<footer>" not in page and "Lager-Ordner:" not in page, path
         assert "Ordner neu einlesen" not in page, path
         assert '<a class="brand" href="/">Lager</a>' in page, path  # der Weg zurück zur Startseite
+
+
+def test_menue_links_auf_jeder_seite(client, lager_voll):
+    # Desktop-Layout (Wunsch von Lukas, 2026-12-25): links ein Menü mit Startseite, Lager und
+    # Einstellungen. style.css zeigt es erst ab 960 px; am Handy bleibt die Seite, wie sie war.
+    active = {
+        "/start": "Startseite", "/": "Lager", "/p/IRLZ44N": "Lager", "/neu": "Lager", "/faecher": "Lager",
+        "/papierkorb": "Lager", "/einstellungen": "Einstellungen", "/einstellungen/ki": "Einstellungen",
+    }
+    for path, name in active.items():
+        page = client.get(path).text
+        menu = page.split('<nav class="side" aria-label="Hauptmenü">')[1].split("</nav>")[0]
+        assert [part.split("</span>")[0] for part in menu.split("</svg><span>")[1:]] == ["Startseite", "Lager", "Einstellungen"], path
+        assert menu.count('aria-current="page"') == 1 and menu.count("is-active") == 1, path
+        current = menu.split('aria-current="page"')[1].split("</a>")[0]
+        assert f"<span>{name}</span>" in current, path
+        assert 'href="/start"' in menu and 'href="/"' in menu and 'href="/einstellungen"' in menu
+        assert '<a class="brand" href="/">Lager</a>' in page  # die Kopfzeile fürs Handy bleibt
+    css = client.get("/static/style.css").text
+    assert ".side { display: none; }" in css and "@media (min-width: 960px)" in css
+
+
+def test_startseite(client, phone, lager_voll):
+    page = client.get("/start")
+    assert page.status_code == 200 and "<h1>Startseite</h1>" in page.text
+    text = page.text
+    assert '<a class="tile" href="/"><strong>4</strong><span>Bauteile</span></a>' in text
+    assert '<a class="tile" href="/faecher"><strong>1</strong><span>Lagerfach</span></a>' in text
+    assert '<a class="tile" href="/neu#vorschlaege"><strong>0</strong><span>Vorschläge zum Prüfen</span></a>' in text
+    assert '<a class="tile" href="/papierkorb"><strong>0</strong><span>im Papierkorb</span></a>' in text
+    assert 'href="/?kategorie=mosfets">MOSFETs <span class="count">3</span></a>' in text
+    assert '<a class="button-link" href="/neu">Neues Bauteil anlegen</a>' in text
+    assert "<footer>" not in text
+    assert phone.get("/start").status_code == 200
+
+
+def test_seite_einstellungen(client, phone, geschuetzt, lager_voll):
+    page = client.get("/einstellungen")
+    assert page.status_code == 200 and "<h1>Einstellungen</h1>" in page.text
+    text = page.text
+    assert str(lager_voll) in text and "4 Bauteile" in text
+    assert 'action="/index/rebuild"' in text and 'action="/einstellungen/lager-ordner"' in text
+    assert '<a href="/einstellungen/ki">' in text and '<a href="/papierkorb">Papierkorb öffnen</a>' in text
+    assert '<a href="/etiketten">' in text and '<a href="/docs">API</a>' in text
+    assert "<h2>Schreibschutz</h2>" not in text and "<footer>" not in text
+    # Von einem anderen Gerät lässt sich der Lager-Ordner nicht ändern.
+    other = phone.get("/einstellungen").text
+    assert 'action="/einstellungen/lager-ordner"' not in other and "nur an dem PC ändern" in other
+    # Mit Schreibschutz: keine Knöpfe, dafür der Weg zum Anmelden.
+    locked = geschuetzt.get("/einstellungen").text
+    assert 'action="/index/rebuild"' not in locked
+    assert "<h2>Schreibschutz</h2>" in locked and '<a href="/anmelden">Anmelden</a>' in locked
+    # Der Fußteil der Lager-Seite (Handy) nutzt dasselbe Formular.
+    assert 'action="/einstellungen/lager-ordner"' in client.get("/").text
