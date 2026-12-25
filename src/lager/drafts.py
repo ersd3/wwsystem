@@ -48,6 +48,9 @@ DRAFT_DIR = "_entwuerfe"
 DRAFT_FILE = "draft.yaml"
 SCHEMA_VERSION = 1
 MAX_INPUT_LENGTH = 200
+MAX_LOCATION_LENGTH = 80
+# Stufen, die Lukas bei einem neuen Versuch auslassen kann (`skip` in draft.yaml, D39).
+SKIPPABLE = (mouser.SKIP_KEY,)
 # Felder eines Vorschlags, wie in part.yaml (dazu Kategorie und Unterkategorie, die beim
 # Bauteil aus dem Pfad kommen). Menge und Lagerfach trägt nur Lukas ein, nie eine Suche.
 FIELDS = ("part", "category", "subcategory", "name", "manufacturer", "aliases", "tags", "notes")
@@ -108,6 +111,8 @@ class Draft:
     error: str = ""  # Grund bei failed
     updated: str = ""  # letzte Änderung des Stands, ISO 8601 in UTC
     ai: dict | None = None  # Hinweise der KI ohne Beleg (assist.py); None = noch keine
+    location: str = ""  # Lagerfach, das Lukas beim Erstellen mitgegeben hat (kein Vorschlag)
+    skip: tuple = ()  # Stufen, die ausgelassen werden, z. B. ("mouser",)
     photo: dict | None = None  # Fotos als Eingabe (photo.py); None = getippte Eingabe
     mouser: dict | None = None  # Suche bei Mouser (mouser.py); None = noch keine
     research: dict | None = None  # Recherche im Netz (research.py); None = noch keine
@@ -140,6 +145,8 @@ class Draft:
             "status": self.status,
             "error": self.error,
             "input": self.input,
+            "location": self.location,
+            "skip": list(self.skip),
             "path": self.folder.relative_to(root).as_posix(),
             "fields": {
                 name: {"value": self.value(name), "source": dict(self.source(name))}
@@ -245,6 +252,8 @@ def load(root: Path, draft_id: str) -> Draft:
         id=draft_id,
         created=created,
         input=names.clean(str(doc.get("input") or "")),
+        location=names.clean(str(doc.get("location") or ""))[:MAX_LOCATION_LENGTH],
+        skip=_clean_skip(doc.get("skip")),
         fields={name: _field(name, raw_fields.get(name)) for name in FIELDS},
         files=_files(folder, doc.get("files")),
         folder=folder,
@@ -355,25 +364,49 @@ def _checked_input(text: str) -> str:
     return raw
 
 
-def create(root: Path, text: str) -> Draft:
+def _checked_location(text: str) -> str:
+    """Das mitgegebene Lagerfach, aufgeräumt; leer ist erlaubt."""
+    location = names.clean(text)
+    if len(location) > MAX_LOCATION_LENGTH:
+        raise ValueError(f"Das Lagerfach ist zu lang (höchstens {MAX_LOCATION_LENGTH} Zeichen).")
+    return location
+
+
+def _clean_skip(raw) -> tuple:
+    """`skip` aus draft.yaml: nur bekannte Stufen, jede einmal."""
+    items = raw if isinstance(raw, (list, tuple)) else []
+    return tuple(name for name in SKIPPABLE if name in items)
+
+
+def create(root: Path, text: str, location: str = "") -> Draft:
     """Legt einen Entwurf aus einer Eingabe an (Name, Bestellnummer oder Suchbegriff).
 
-    Kehrt sofort zurück: Der Entwurf wartet (`queued`), bis `process` ihn vorbereitet.
+    `location` ist das Lagerfach, wenn Lukas es gleich mitgibt; es steht beim Prüfen schon
+    im Formular. Kehrt sofort zurück: Der Entwurf wartet (`queued`), bis `process` ihn
+    vorbereitet.
     """
-    return _create(root, _checked_input(text), [])
+    return _create(root, _checked_input(text), [], location=_checked_location(location))
 
 
-def create_from_photos(root: Path, photos: list[tuple[str, bytes]]) -> Draft:
+def create_from_photos(root: Path, photos: list[tuple[str, bytes]], location: str = "") -> Draft:
     """Legt einen Entwurf aus Fotos an: `photos` sind (Dateiname, Inhalt), bis zu vier.
 
     Die Fotos liegen danach im Ordner des Vorschlags unter images/. Den Suchbegriff liest
     die KI beim Vorbereiten aus den Fotos (photo.stage). ValueError, wenn kein Foto dabei
     ist, eines zu groß ist oder kein Bild.
     """
-    return _create(root, "", photo.check(photos))
+    return _create(root, "", photo.check(photos), location=_checked_location(location))
 
 
-def _create(root: Path, raw: str, photos: list[tuple[str, bytes]], note: str = "") -> Draft:
+def _create(
+    root: Path,
+    raw: str,
+    photos: list[tuple[str, bytes]],
+    note: str = "",
+    location: str = "",
+    skip: tuple = (),
+) -> Draft:
+    # skip: bereits geprüfte Stufen (siehe _checked_skip)
     """Legt den Ordner an, zuerst die Fotos, zuletzt draft.yaml: Erst damit gibt es den Entwurf."""
     base = drafts_dir(root)
     base.mkdir(parents=True, exist_ok=True)
@@ -387,11 +420,14 @@ def _create(root: Path, raw: str, photos: list[tuple[str, bytes]], note: str = "
         "status": "queued",
         "error": "",
         "input": raw,
+        "location": location,
         "fields": {
             name: {"value": [] if name in LIST_FIELDS else "", "source": {}} for name in FIELDS
         },
         "files": [],
     }
+    if skip:
+        doc["skip"] = list(skip)
     try:
         if photos:
             (folder / photo.PHOTO_DIR).mkdir()
@@ -580,27 +616,78 @@ def requeue(root: Path, draft_id: str) -> Draft:
     return load(root, draft_id)
 
 
-def retry_with(root: Path, draft_id: str, text: str) -> Draft:
+def retry_with(root: Path, draft_id: str, text: str, skip=()) -> Draft:
     """Bereitet einen Vorschlag mit einem anderen Suchbegriff neu vor; gibt den neuen zurück.
 
     Zum Beispiel, wenn die KI das Foto falsch gelesen hat oder nichts erkennen konnte. Es
-    entsteht ein neuer Vorschlag mit dieser Eingabe; die Fotos kommen als Kopie mit. Der alte
-    wandert in den Papierkorb (wie bei `discard`), samt allem, was für ihn geladen wurde.
-    ValueError, wenn die Eingabe fehlt oder der alte gerade vorbereitet wird.
+    entsteht ein neuer Vorschlag mit dieser Eingabe; die Fotos kommen als Kopie mit, das
+    Lagerfach bleibt. Der alte wandert in den Papierkorb (wie bei `discard`), samt allem,
+    was für ihn geladen wurde. `skip` nennt Stufen, die der neue Versuch auslässt (aus
+    SKIPPABLE, z. B. ["mouser"]: dann füllen Recherche und KI alle Felder).
+    ValueError, wenn die Eingabe fehlt, eine Stufe unbekannt ist oder der alte gerade
+    vorbereitet wird.
     """
+    skip = _checked_skip(skip)
+    old = _idle(root, draft_id)
+    raw = _checked_input(text)
+    photos = _photo_copies(old)
+    new = _create(root, raw, photos, RETRY_NOTE if photos else "", old.location, skip)
+    discard(root, draft_id)
+    return new
+
+
+def restart(root: Path, draft_id: str, skip=()) -> Draft:
+    """Fängt einen Vorschlag von vorn an; gibt den neuen zurück („Erneut vorbereiten ohne Mouser“).
+
+    Anders als `requeue` bleibt nichts vom ersten Versuch stehen: Es entsteht ein neuer
+    Vorschlag, der alte wandert samt allem Geladenen in den Papierkorb. Fotos und Lagerfach
+    kommen mit. Hat die KI den Suchbegriff aus den Fotos gelesen, liest sie die Fotos noch
+    einmal; ein getippter oder von Hand berichtigter Suchbegriff bleibt. `skip` nennt die
+    Stufen, die der neue Versuch auslässt (aus SKIPPABLE, z. B. ["mouser"]: dann füllen
+    Recherche und KI alle Felder).
+    """
+    skip = _checked_skip(skip)
+    old = _idle(root, draft_id)
+    photos = _photo_copies(old)
+    read = names.clean((old.photo or {}).get("term"))
+    if photos and (not old.input or read == old.input):
+        raw, note = "", ""  # die erste Stufe liest die Fotos neu
+    elif old.input:
+        raw, note = old.input, RETRY_NOTE if photos else ""
+    else:
+        raise ValueError(photo.MISSING + " Bitte den Suchbegriff unten selbst eingeben.")
+    new = _create(root, raw, photos, note, old.location, skip)
+    discard(root, draft_id)
+    return new
+
+
+def _checked_skip(skip) -> tuple:
+    unknown = sorted(set(skip) - set(SKIPPABLE))
+    if unknown:
+        raise ValueError(
+            f"Diese Stufe lässt sich nicht überspringen: {', '.join(unknown)} "
+            f"(möglich: {', '.join(SKIPPABLE)})."
+        )
+    return _clean_skip(list(skip))
+
+
+def _idle(root: Path, draft_id: str) -> Draft:
+    """Der Vorschlag, wenn gerade niemand daran arbeitet; sonst ValueError."""
     old = load(root, draft_id)
     if (old.folder / LOCK_FILE).exists() and not _lock_is_stale(old.folder / LOCK_FILE):
         raise ValueError("Der Vorschlag wird gerade vorbereitet. Bitte gleich noch einmal versuchen.")
-    raw = _checked_input(text)
+    return old
+
+
+def _photo_copies(old: Draft) -> list[tuple[str, bytes]]:
+    """Die Fotos eines Vorschlags als (Dateiname, Inhalt), für den neuen Versuch."""
     photos = []
     for rel in (old.photo or {}).get("files", []):
         try:
             photos.append((Path(rel).name, old.folder.joinpath(*rel.split("/")).read_bytes()))
         except OSError:
-            continue  # ein fehlendes Foto hält die neue Suche nicht auf
-    new = _create(root, raw, photos, RETRY_NOTE if photos else "")
-    discard(root, draft_id)
-    return new
+            continue  # ein fehlendes Foto hält den neuen Versuch nicht auf
+    return photos
 
 
 def choose_candidate(root: Path, draft_id: str, number: str) -> Draft:

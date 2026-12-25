@@ -46,6 +46,8 @@ MAX_AI_TERMS = 4  # genaue Suchen mit den Suchbegriffen der KI
 MATCHES = ("exact", "choice", "chosen", "none")
 NOT_CONFIGURED = "Mouser ist nicht eingerichtet (config.yaml: mouser.api_key)."
 NOTHING_FOUND = "Mouser kennt dazu kein passendes Teil."
+SKIP_KEY = "mouser"  # Eintrag in `skip` von draft.yaml: diese Stufe auslassen (D39)
+SKIPPED = "Mouser wurde bei diesem Vorschlag auf deinen Wunsch übersprungen."
 ONLY_EXACT = (
     "Module, No-Name-Ware und Standardbauteile führt Mouser meist nicht; gesucht wurde nur "
     "die genaue Bestellnummer."
@@ -429,7 +431,15 @@ def _search(doc: dict, key: str, result: dict, step) -> None:
 
 
 def stage(root: Path, doc: dict, cfg: dict, step) -> None:
-    """Stufe für drafts.STAGES: sucht bei Mouser; ein genauer Treffer wird übernommen."""
+    """Stufe für drafts.STAGES: sucht bei Mouser; ein genauer Treffer wird übernommen.
+
+    Steht `mouser` in `skip` des Vorschlags (Lukas hat „ohne Mouser“ gewählt), wird nicht
+    gesucht: Recherche und KI füllen dann alle Felder.
+    """
+    skip = doc.get("skip") if isinstance(doc.get("skip"), list) else []
+    if SKIP_KEY in skip:
+        doc["mouser"] = dict(copy.deepcopy(EMPTY), note=SKIPPED)
+        return
     key = api_key(cfg)
     if not key:
         doc["mouser"] = dict(copy.deepcopy(EMPTY), note=NOT_CONFIGURED)

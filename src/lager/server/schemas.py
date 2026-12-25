@@ -210,6 +210,8 @@ class Draft(BaseModel):
     error: str  # Grund bei failed, sonst leer
     input: str  # was eingegeben wurde; bei Fotos der Suchbegriff, den die KI gelesen hat
     title: str = ""  # Name für Listen: die Eingabe, sonst „Foto“
+    location: str = ""  # Lagerfach, das beim Erstellen mitgegeben wurde (kein Vorschlag)
+    skip: List[str] = []  # ausgelassene Stufen, z. B. ["mouser"]
     path: str  # relativ zum Lager-Root
     fields: Dict[str, DraftField]  # part, category, subcategory, name, manufacturer, aliases, tags, notes
     files: List[DraftFile]
@@ -228,10 +230,16 @@ class DraftList(BaseModel):
 
 class NewDraft(BaseModel):
     input: str  # Name, Bestellnummer oder Suchbegriff
+    location: str = ""  # Lagerfach gleich mitgeben; steht beim Prüfen schon im Formular
 
 
 class DraftRetry(BaseModel):
-    input: str  # der berichtigte Suchbegriff
+    input: str  # der Suchbegriff für den neuen Versuch (auch derselbe wie bisher)
+    skip: List[str] = []  # Stufen auslassen; möglich: ["mouser"] (dann füllen Recherche und KI alles)
+
+
+class DraftRestart(BaseModel):
+    skip: List[str] = []  # Stufen auslassen; möglich: ["mouser"]
 
 
 class DraftDiscardResult(BaseModel):

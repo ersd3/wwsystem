@@ -815,3 +815,84 @@ def test_cli_speichern_nimmt_vorgeschlagene_werte(run, lager_voll):
         (lager_voll / "mosfets" / "p-kanal" / "IRF9530" / "part.yaml").read_text(encoding="utf-8")
     )
     assert (doc["name"], doc["aliases"]) == ("MOSFET P-Kanal", ["IRF9530PBF"])
+
+
+# ------------------------------------------------------------------ Lagerfach gleich mitgeben (D39)
+
+
+def test_lagerfach_beim_erstellen(lager_voll):
+    draft = drafts.create(lager_voll, "irlz44 mosfet", "  A-03 -  2 ")
+    assert draft.location == "A-03 - 2"
+    assert draft.as_dict(lager_voll)["location"] == "A-03 - 2"
+    doc = yaml.safe_load((draft.folder / drafts.DRAFT_FILE).read_text(encoding="utf-8"))
+    assert doc["location"] == "A-03 - 2" and "skip" not in doc
+    # Das Vorbereiten lässt es stehen; es ist kein Vorschlag und hat keine Herkunft.
+    assert drafts.process(lager_voll, draft.id)
+    ready = drafts.load(lager_voll, draft.id)
+    assert ready.location == "A-03 - 2" and "location" not in ready.fields
+    # Ohne Angabe bleibt es leer.
+    assert drafts.create(lager_voll, "ne555").location == ""
+    with pytest.raises(ValueError, match="Das Lagerfach ist zu lang"):
+        drafts.create(lager_voll, "ne555", "x" * (drafts.MAX_LOCATION_LENGTH + 1))
+
+
+def test_lagerfach_bleibt_beim_neuen_versuch(lager_voll):
+    old = ready_draft(lager_voll, "irlz44m")
+    assert drafts.retry_with(lager_voll, old.id, "irlz44n").location == ""
+    old = drafts.create(lager_voll, "bc547", "Kiste 2")
+    assert drafts.process(lager_voll, old.id)
+    assert drafts.retry_with(lager_voll, old.id, "bc547b").location == "Kiste 2"
+
+
+def test_lagerfach_auf_der_seite(client, app, lager_voll):
+    page = client.get("/neu").text
+    assert '<label for="vorschlag_fach">Lagerfach (optional)</label>' in page
+    assert 'id="vorschlag_fach" type="text" name="lagerfach" value=""' in page
+
+    created = client.post(
+        "/neu/vorschlag", data={"eingabe": "NE555P", "lagerfach": "B-07"}, follow_redirects=False
+    )
+    assert created.status_code == 303
+    (draft,) = drafts.entries(lager_voll)
+    assert draft.location == "B-07"
+    assert "· Fach B-07</span>" in client.get("/neu").text  # in der Liste der Vorschläge
+    app.state.worker.run_once()
+    page = client.get(f"/vorschlag/{draft.id}").text
+    assert 'name="lagerfach" value="B-07"' in page
+
+    # Beim Speichern zählt, was im Formular steht (Lukas kann das Fach noch ändern).
+    saved = client.post(
+        f"/vorschlag/{draft.id}", data=form_for(bezeichnung="NE555P", lagerfach="B-08"),
+        follow_redirects=False,
+    )
+    assert saved.status_code == 303
+    doc = yaml.safe_load((lager_voll / "mosfets" / "NE555P" / "part.yaml").read_text(encoding="utf-8"))
+    assert doc["location"] == "B-08"
+
+
+def test_lagerfach_bleibt_bei_einem_fehler_im_formular(client, lager_voll):
+    failed = client.post("/neu/vorschlag", data={"eingabe": "  ", "lagerfach": "B-07"})
+    assert failed.status_code == 400
+    assert 'name="lagerfach" value="B-07"' in failed.text
+    too_long = client.post("/neu/vorschlag", data={"eingabe": "ne555", "lagerfach": "x" * 81})
+    assert too_long.status_code == 400 and "Das Lagerfach ist zu lang" in too_long.text
+    assert drafts.entries(lager_voll) == []
+
+
+def test_lagerfach_ueber_api_und_cli(client, run, lager_voll):
+    body = client.post("/api/v1/drafts", json={"input": "ne555p", "location": "B-07"}).json()
+    assert body["location"] == "B-07"
+    assert client.post("/api/v1/drafts", json={"input": "ne556"}).json()["location"] == ""
+
+    result = run("draft", "new", "irlz44 mosfet", "-l", "A-03-9")
+    assert result.exit_code == 0, result.output
+    assert "Lagerfach: A-03-9  [von dir mitgegeben]" in result.output
+    draft_id = next(d.id for d in drafts.entries(lager_voll) if d.location == "A-03-9")
+    # Speichern übernimmt das mitgegebene Fach; --location geht vor.
+    assert run("draft", "save", draft_id, "-c", "mosfets", "-p", "IRLZ44").exit_code == 0
+    doc = yaml.safe_load((lager_voll / "mosfets" / "IRLZ44" / "part.yaml").read_text(encoding="utf-8"))
+    assert doc["location"] == "A-03-9"
+    other = json.loads(run("draft", "new", "bc547", "--location", "C-01", "--json").output)
+    assert run("draft", "save", other["id"], "-c", "mosfets", "-l", "C-02").exit_code == 0
+    doc = yaml.safe_load((lager_voll / "mosfets" / "bc547" / "part.yaml").read_text(encoding="utf-8"))
+    assert doc["location"] == "C-02"

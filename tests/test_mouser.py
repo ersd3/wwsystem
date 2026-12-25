@@ -623,3 +623,148 @@ def test_cli_auswahl(lager_voll, shop, monkeypatch):
     status = runner.invoke(cli.app, ["ai", "status", "--json"])
     assert json.loads(status.output)["mouser_eingerichtet"] is True
     assert KEY not in status.output
+
+
+# ------------------------------------------------------------------ Zweiter Versuch ohne Mouser (D39)
+
+
+def test_zweiter_versuch_ohne_mouser(lager_voll, shop):
+    shop.exact["irlz44npbf"] = [IRLZ44NPBF]
+    first = prepared(lager_voll, "IRLZ44NPBF")
+    assert (first.mouser["match"], first.skip) == ("exact", ())
+    asked = len(shop.calls)
+
+    again = drafts.retry_with(lager_voll, first.id, "IRLZ44NPBF", ["mouser"])
+    assert again.skip == ("mouser",) and again.as_dict(lager_voll)["skip"] == ["mouser"]
+    assert drafts.process(lager_voll, again.id, CFG)
+    ready = drafts.load(lager_voll, again.id)
+    assert len(shop.calls) == asked  # Mouser wurde nicht gefragt
+    assert (ready.mouser["candidates"], ready.mouser["selected"], ready.mouser["note"]) == ([], "", mouser.SKIPPED)
+    assert ready.mouser["match"] != "exact"
+    # Nichts kommt von Mouser: weder Werte noch das Datenblatt.
+    assert ready.source("part") == {"kind": "input"} and ready.value("manufacturer") == ""
+    assert ready.files == []
+
+    # „Erneut vorbereiten“ bleibt dabei; erst ein neuer Versuch ohne Häkchen fragt Mouser wieder.
+    drafts.requeue(lager_voll, ready.id)
+    assert drafts.process(lager_voll, ready.id, CFG)
+    assert len(shop.calls) == asked
+    third = drafts.retry_with(lager_voll, ready.id, "IRLZ44NPBF")
+    assert third.skip == ()
+    assert drafts.process(lager_voll, third.id, CFG)
+    assert drafts.load(lager_voll, third.id).mouser["match"] == "exact"
+
+
+def test_ohne_mouser_fuellt_die_ki_alles(lager_voll, shop, monkeypatch):
+    calls = []
+    fake_llm(monkeypatch, {"einordnung": EINORDNUNG, "ausfuellen": AUSFUELLEN,
+                           "quellen": {"datenblatt": -1, "quellen": []}}, calls)
+    searches = []
+    monkeypatch.setattr(websearch, "search", lambda base, query, limit=8: searches.append(query) or [])
+    shop.exact["irlz44npbf"] = [IRLZ44NPBF]
+    first = prepared(lager_voll, "IRLZ44NPBF", LLM_CFG)
+    assert first.source("manufacturer")["kind"] == "api" and searches == []  # Recherche war nicht nötig
+
+    again = drafts.retry_with(lager_voll, first.id, "IRLZ44NPBF", ["mouser"])
+    assert drafts.process(lager_voll, again.id, LLM_CFG)
+    ready = drafts.load(lager_voll, again.id)
+    assert searches  # jetzt sucht die Recherche im Netz
+    assert (ready.value("part"), ready.source("part")) == ("IRLZ44N", {"kind": "ai"})
+    assert (ready.value("manufacturer"), ready.source("manufacturer")) == ("International Rectifier", {"kind": "ai"})
+    assert ready.value("category") == "mosfets" and ready.value("notes")
+    # Die KI erfährt beim Vorausfüllen nichts von Mouser.
+    fill = [body for name, body in calls if name == "ausfuellen"][-1]
+    assert "Mouser" not in fill["messages"][1]["content"]
+
+
+def test_nur_bekannte_stufen_lassen_sich_ueberspringen(lager_voll, shop):
+    first = prepared(lager_voll, "IRLZ44NPBF")
+    with pytest.raises(ValueError, match="lässt sich nicht überspringen: research"):
+        drafts.retry_with(lager_voll, first.id, "IRLZ44NPBF", ["research"])
+    assert [d.id for d in drafts.entries(lager_voll)] == [first.id]  # nichts geändert
+    # In draft.yaml von Hand eingetragene fremde Stufen zählen nicht.
+    path = first.folder / drafts.DRAFT_FILE
+    doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    doc["skip"] = ["research", "mouser", "mouser", 7]
+    path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    assert drafts.load(lager_voll, first.id).skip == ("mouser",)
+
+
+def test_erneut_vorbereiten_ohne_mouser_auf_der_seite(server, lager_voll, shop):
+    app, client = server
+    shop.exact["irlz44npbf"] = [IRLZ44NPBF]
+    client.post("/neu/vorschlag", data={"eingabe": "IRLZ44NPBF", "lagerfach": "A-03-2"})
+    app.state.worker.run_once()
+    (old,) = drafts.entries(lager_voll)
+    page = client.get(f"/vorschlag/{old.id}").text
+    # Zwei Knöpfe nebeneinander; das Häkchen bei „Neu suchen“ gibt es nicht mehr.
+    assert ">Erneut vorbereiten</button>" in page
+    assert 'aria-label="Erneut vorbereiten ohne Mouser">ohne Mouser</button>' in page
+    assert '<input type="hidden" name="mouser" value="ohne">' in page
+    assert 'name="ohne_mouser"' not in page
+    assert "Falscher Suchbegriff? Mit einem anderen neu suchen" in page
+    assert "das Lagerfach „A-03-2“ bleibt" in page
+
+    again = client.post(f"/vorschlag/{old.id}/erneut", data={"mouser": "ohne"}, follow_redirects=False)
+    (new,) = drafts.entries(lager_voll)
+    assert new.id != old.id
+    assert (again.status_code, again.headers["location"]) == (303, f"/vorschlag/{new.id}")
+    assert (new.input, new.skip, new.location, new.status) == ("IRLZ44NPBF", ("mouser",), "A-03-2", "queued")
+    asked = len(shop.calls)
+    app.state.worker.run_once()
+    assert len(shop.calls) == asked  # Mouser wurde nicht gefragt
+    page = client.get(f"/vorschlag/{new.id}").text
+    assert mouser.SKIPPED in page and 'name="lagerfach" value="A-03-2"' in page
+    assert drafts.load(lager_voll, new.id).source("part") == {"kind": "input"}  # nichts von Mouser
+    assert 'aria-label="Erneut vorbereiten mit Mouser">Erneut mit Mouser</button>' in page and 'name="mouser" value="mit"' in page
+
+    # Zurück: „mit Mouser“ fängt wieder von vorn an und fragt Mouser.
+    client.post(f"/vorschlag/{new.id}/erneut", data={"mouser": "mit"})
+    (third,) = drafts.entries(lager_voll)
+    assert third.id != new.id and third.skip == ()
+    app.state.worker.run_once()
+    assert drafts.load(lager_voll, third.id).mouser["match"] == "exact"
+    # Der einfache Knopf bleibt beim selben Vorschlag.
+    same = client.post(f"/vorschlag/{third.id}/erneut", follow_redirects=False)
+    assert same.headers["location"] == f"/vorschlag/{third.id}"
+    assert [d.id for d in drafts.entries(lager_voll)] == [third.id]
+
+
+def test_ohne_schluessel_kein_knopf_ohne_mouser(client, app, lager_voll):
+    client.post("/neu/vorschlag", data={"eingabe": "NE555"})
+    app.state.worker.run_once()
+    (draft,) = drafts.entries(lager_voll)
+    assert "ohne Mouser" not in client.get(f"/vorschlag/{draft.id}").text
+
+
+def test_api_und_cli_ohne_mouser(server, lager_voll, shop, monkeypatch):
+    app, client = server
+    shop.exact["irlz44npbf"] = [IRLZ44NPBF]
+    first = client.post("/api/v1/drafts", json={"input": "IRLZ44NPBF"}).json()
+    assert first["skip"] == []
+    app.state.worker.run_once()
+    again = client.post(f"/api/v1/drafts/{first['id']}/retry", json={"input": "IRLZ44NPBF", "skip": ["mouser"]})
+    assert again.status_code == 201 and again.json()["skip"] == ["mouser"]
+    wrong = client.post(f"/api/v1/drafts/{again.json()['id']}/retry", json={"input": "x", "skip": ["ki"]})
+    assert wrong.status_code == 400 and "lässt sich nicht überspringen" in wrong.json()["detail"]
+    # Von vorn, ohne neuen Suchbegriff: wie der Knopf „Erneut vorbereiten ohne Mouser“.
+    fresh = client.post(f"/api/v1/drafts/{again.json()['id']}/restart", json={"skip": ["mouser"]})
+    assert fresh.status_code == 201
+    assert (fresh.json()["input"], fresh.json()["skip"], fresh.json()["status"]) == ("IRLZ44NPBF", ["mouser"], "queued")
+    assert client.get(f"/api/v1/drafts/{again.json()['id']}").status_code == 404  # der alte ist im Papierkorb
+    assert client.post(f"/api/v1/drafts/{fresh.json()['id']}/restart", json={"skip": ["ki"]}).status_code == 400
+    assert client.post("/api/v1/drafts/20261127T091500Z/restart", json={}).status_code == 404
+    again = fresh
+
+    monkeypatch.setattr(cli, "_require_root", lambda: lager_voll)
+    monkeypatch.setattr(cli, "load_config", lambda: CFG)
+    runner = CliRunner()
+    asked = len(shop.calls)
+    # Ohne Suchbegriff bleibt es beim bisherigen; mit --ohne-mouser wird Mouser nicht gefragt.
+    result = runner.invoke(cli.app, ["draft", "retry", again.json()["id"], "--ohne-mouser"])
+    assert result.exit_code == 0, result.output
+    assert len(shop.calls) == asked
+    assert "Eingabe: „IRLZ44NPBF“" in result.output and mouser.SKIPPED in result.output
+    (draft,) = drafts.entries(lager_voll)
+    with_mouser = runner.invoke(cli.app, ["draft", "retry", draft.id, "--json"])
+    assert json.loads(with_mouser.output)["mouser"]["match"] == "exact"

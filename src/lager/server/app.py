@@ -43,7 +43,8 @@ from ..config import (
     CONFIG_PATH, load_config, set_lager_root, set_public_url,
 )
 from .schemas import (
-    Category, Draft, DraftChoice, DraftDiscardResult, DraftList, DraftRetry, ExistingResult,
+    Category, Draft, DraftChoice, DraftDiscardResult, DraftList, DraftRestart, DraftRetry,
+    ExistingResult,
     FileDeleteResult, Health, LocationList,
     IndexStatus,
     NewCategory, NewDraft, NewPart, Part, PartChanges, PartDeleteResult, RebuildResult,
@@ -684,7 +685,7 @@ def api_create_draft(request: Request, body: NewDraft) -> dict:
     oder mit `lager draft save`. Deshalb gibt es dafür keinen API-Aufruf (KONZEPT.md D25)."""
     root = request.app.state.root
     try:
-        draft = draftmod.create(root, body.input)
+        draft = draftmod.create(root, body.input, body.location)
     except ValueError as e:
         raise HTTPException(400, str(e))
     request.app.state.worker.wake()
@@ -698,13 +699,16 @@ def api_create_draft(request: Request, body: NewDraft) -> dict:
     dependencies=[Depends(require_write)],
     summary="Vorschlag aus Fotos anlegen (Bauteil, Verpackung oder Etikett der Tüte)",
 )
-def api_create_draft_from_photos(request: Request, photos: List[UploadFile] = File(...)) -> dict:
-    """Bis zu vier Fotos (JPEG, PNG, WebP) im Formularfeld `photos`. Antwortet sofort mit
+def api_create_draft_from_photos(
+    request: Request, photos: List[UploadFile] = File(...), location: str = Form("")
+) -> dict:
+    """Bis zu vier Fotos (JPEG, PNG, WebP) im Formularfeld `photos`, dazu wahlweise das
+    Lagerfach im Formularfeld `location`. Antwortet sofort mit
     `status: queued`; beim Vorbereiten liest die KI aus den Fotos den Suchbegriff
     (`photo.term`, dann auch `input`), danach läuft alles wie bei einer getippten Eingabe."""
     root = request.app.state.root
     try:
-        draft = draftmod.create_from_photos(root, _read_photos(photos))
+        draft = draftmod.create_from_photos(root, _read_photos(photos), location)
     except ValueError as e:
         raise HTTPException(400, str(e))
     request.app.state.worker.wake()
@@ -719,11 +723,35 @@ def api_create_draft_from_photos(request: Request, photos: List[UploadFile] = Fi
     summary="Vorschlag mit einem anderen Suchbegriff neu vorbereiten",
 )
 def api_retry_draft(request: Request, draft_id: str, body: DraftRetry) -> dict:
-    """Legt einen neuen Vorschlag mit dieser Eingabe an (Fotos kommen mit) und schiebt den
-    alten in den Papierkorb. Die Antwort ist der neue Vorschlag (`status: queued`)."""
+    """Legt einen neuen Vorschlag mit dieser Eingabe an (Fotos und Lagerfach kommen mit) und
+    schiebt den alten in den Papierkorb. `skip: ["mouser"]` lässt Mouser aus. Die Antwort
+    ist der neue Vorschlag (`status: queued`)."""
     root = request.app.state.root
     try:
-        draft = draftmod.retry_with(root, draft_id, body.input)
+        draft = draftmod.retry_with(root, draft_id, body.input, body.skip)
+    except draftmod.DraftNotFound as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    request.app.state.worker.wake()
+    return draft.as_dict(root)
+
+
+@api.post(
+    "/drafts/{draft_id}/restart",
+    response_model=Draft,
+    status_code=201,
+    dependencies=[Depends(require_write)],
+    summary="Vorschlag von vorn vorbereiten, wahlweise ohne Mouser",
+)
+def api_restart_draft(request: Request, draft_id: str, body: DraftRestart) -> dict:
+    """Legt einen neuen Vorschlag an und schiebt den alten in den Papierkorb. Fotos und
+    Lagerfach kommen mit; ein aus Fotos gelesener Suchbegriff wird neu gelesen.
+    `skip: ["mouser"]` lässt Mouser aus: Recherche und KI füllen dann alle Felder. Die
+    Antwort ist der neue Vorschlag (`status: queued`)."""
+    root = request.app.state.root
+    try:
+        draft = draftmod.restart(root, draft_id, body.skip)
     except draftmod.DraftNotFound as e:
         raise HTTPException(404, str(e))
     except ValueError as e:
@@ -997,6 +1025,7 @@ def _new_page(
     erfolg: str = "",
     erfolg_link: Optional[dict] = None,
     fokus: bool = False,
+    vorschlag_fach: str = "",
 ):
     with open_index(request) as conn:
         context = _page_context(request, conn)
@@ -1017,6 +1046,8 @@ def _new_page(
             "fokus": fokus or bool(meldung and eingabe),
             "vorhanden": vorhanden,
             "foto_max": photomod.MAX_PHOTOS,
+            "vorschlag_fach": vorschlag_fach,
+            "fach_max": draftmod.MAX_LOCATION_LENGTH,
         }
     )
     return templates.TemplateResponse(request, "new.html", context, status_code=status)
@@ -1439,7 +1470,8 @@ def _draft_form(request: Request, draft: draftmod.Draft, kategorien: List[dict])
     """Das Formular „Vorschlag prüfen“, vorbelegt mit den Werten des Entwurfs.
 
     Eine vorgeschlagene Kategorie oder Unterkategorie, die es noch nicht gibt, steht im
-    Feld zum Anlegen. Menge und Lagerfach schlägt nie jemand vor; die trägt Lukas ein.
+    Feld zum Anlegen. Menge und Lagerfach schlägt nie jemand vor; die trägt Lukas ein. Hat
+    er das Lagerfach schon beim Erstellen mitgegeben, steht es im Feld.
     """
     category, sub = draft.value("category"), draft.value("subcategory")
     form = {
@@ -1450,7 +1482,7 @@ def _draft_form(request: Request, draft: draftmod.Draft, kategorien: List[dict])
         "neue_unterkategorie": "",
         "name": draft.value("name"),
         "hersteller": draft.value("manufacturer"),
-        "lagerfach": "",
+        "lagerfach": draft.location,
         "menge": "0",
         "tags": ", ".join(draft.value("tags")),
         "aliase": ", ".join(draft.value("aliases")),
@@ -1511,6 +1543,7 @@ def _draft_page(
     context.update(
         {
             "entwurf": draft,
+            "mouser_aktiv": mousermod.configured(request.app.state.cfg),
             "form": form or {},
             "herkunft": herkunft,
             "vorhanden": vorhanden,
@@ -1523,16 +1556,19 @@ def _draft_page(
 
 
 @pages.post("/neu/vorschlag", dependencies=[Depends(require_write)])
-def page_draft_create(request: Request, eingabe: str = Form("")):
+def page_draft_create(request: Request, eingabe: str = Form(""), lagerfach: str = Form("")):
     """„Automatisch ergänzen“: legt einen Vorschlag an und kehrt gleich zurück.
 
     Vorbereitet wird er im Hintergrund (server/worker.py). Lukas kann sofort das nächste
     Bauteil eingeben und prüft die Vorschläge, sobald sie fertig sind.
     """
     try:
-        draft = draftmod.create(request.app.state.root, eingabe)
+        draft = draftmod.create(request.app.state.root, eingabe, lagerfach)
     except ValueError as e:
-        return _new_page(request, {"kategorie": "", "menge": "0"}, str(e), 400, eingabe=eingabe)
+        return _new_page(
+            request, {"kategorie": "", "menge": "0"}, str(e), 400, eingabe=eingabe,
+            vorschlag_fach=lagerfach,
+        )
     request.app.state.worker.wake()
     return RedirectResponse(
         "/neu?" + urlencode({"hinweis": "vorschlag", "entwurf": draft.id}), status_code=303
@@ -1540,15 +1576,19 @@ def page_draft_create(request: Request, eingabe: str = Form("")):
 
 
 @pages.post("/neu/foto", dependencies=[Depends(require_write)])
-def page_draft_photo(request: Request, fotos: FormFiles = File(default=[])):
+def page_draft_photo(
+    request: Request, fotos: FormFiles = File(default=[]), lagerfach: str = Form("")
+):
     """Fotos als Eingabe: legt einen Vorschlag an und kehrt gleich zurück (wie /neu/vorschlag).
 
     Die KI liest beim Vorbereiten aus den Fotos den Suchbegriff (photo.py).
     """
     try:
-        draft = draftmod.create_from_photos(request.app.state.root, _read_photos(fotos))
+        draft = draftmod.create_from_photos(request.app.state.root, _read_photos(fotos), lagerfach)
     except ValueError as e:
-        return _new_page(request, {"kategorie": "", "menge": "0"}, str(e), 400)
+        return _new_page(
+            request, {"kategorie": "", "menge": "0"}, str(e), 400, vorschlag_fach=lagerfach
+        )
     request.app.state.worker.wake()
     return RedirectResponse(
         "/neu?" + urlencode({"hinweis": "vorschlag", "entwurf": draft.id}), status_code=303
@@ -1656,16 +1696,26 @@ def page_draft_cancel(request: Request, draft_id: str):
 
 
 @pages.post("/vorschlag/{draft_id}/erneut", dependencies=[Depends(require_write)])
-def page_draft_requeue(request: Request, draft_id: str):
-    """Noch einmal vorbereiten, z. B. nachdem LM Studio gestartet wurde."""
+def page_draft_requeue(request: Request, draft_id: str, mouser: str = Form("")):
+    """Noch einmal vorbereiten, z. B. nachdem LM Studio gestartet wurde.
+
+    Mit `mouser` = „ohne“ oder „mit“ (Knöpfe „Erneut vorbereiten ohne/mit Mouser“) fängt der
+    Vorschlag von vorn an (drafts.restart): neuer Vorschlag, bei Fotos ab dem Lesen der
+    Fotos, der alte in den Papierkorb.
+    """
+    root = request.app.state.root
+    target = draft_id
     try:
-        draftmod.requeue(request.app.state.root, draft_id)
+        if mouser in ("ohne", "mit"):
+            target = draftmod.restart(root, draft_id, [mousermod.SKIP_KEY] if mouser == "ohne" else []).id
+        else:
+            draftmod.requeue(root, draft_id)
     except draftmod.DraftNotFound:
         return _draft_page(request, draft_id)
     except ValueError as e:
         return _draft_page(request, draft_id, meldung=str(e), status=409)
     request.app.state.worker.wake()
-    return RedirectResponse(f"/vorschlag/{draft_id}", status_code=303)
+    return RedirectResponse(f"/vorschlag/{target}", status_code=303)
 
 
 @pages.post("/vorschlag/{draft_id}/verwerfen", dependencies=[Depends(require_write)])

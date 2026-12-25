@@ -247,6 +247,8 @@ document.addEventListener('submit', function (event) {
   var more = form.querySelector('[data-photo-more]');
   var send = form.querySelector('[data-photo-send]');
   var cancel = form.querySelector('[data-photo-cancel]');
+  var place = form.querySelector('[data-photo-place]'); // Lagerfach in der Ablage
+  var typed = document.getElementById('vorschlag_fach'); // Lagerfach im Textformular
   var MAX = parseInt(form.getAttribute('data-max'), 10) || 4;
   var EDGE = 1600; // längste Kante nach dem Verkleinern, in Pixeln
 
@@ -322,6 +324,7 @@ document.addEventListener('submit', function (event) {
         var ext = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
         data.append('fotos', blob, 'foto-' + (index + 1) + '.' + ext);
       });
+      if (place && place.value.trim()) data.append('lagerfach', place.value);
       var request = new XMLHttpRequest();
       request.upload.addEventListener('progress', function (event) {
         if (!event.lengthComputable) return;
@@ -360,6 +363,8 @@ document.addEventListener('submit', function (event) {
     if (!added.length) return;
     problem = photos.length + added.length > MAX ? 'Höchstens ' + MAX + ' Fotos je Vorschlag.' : '';
     photos = photos.concat(added).slice(0, MAX);
+    // Ein schon im Textformular eingetragenes Lagerfach gilt auch für die Fotos.
+    if (place && typed && !place.value) place.value = typed.value;
     draw();
     show();
     send.focus();

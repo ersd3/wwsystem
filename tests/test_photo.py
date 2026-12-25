@@ -10,7 +10,7 @@ import yaml
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
-from lager import cli, drafts, llm, photo, trash
+from lager import cli, drafts, llm, mouser, photo, trash
 from lager.server.app import create_app
 
 JPEG = b"\xff\xd8\xff\xe0" + b"jpeg-daten"
@@ -461,3 +461,124 @@ def test_eintrag_in_draft_yaml(lager_voll, monkeypatch):
     assert set(doc["photo"]) == set(photo.EMPTY)
     assert doc["photo"]["files"] == ["images/foto-1.jpg"]
     assert doc["files"] == [{"path": "images/foto-1.jpg", "source": {"kind": "input"}}]
+
+
+# ------------------------------------------------------------------ Lagerfach gleich mitgeben (D39)
+
+
+def test_foto_mit_lagerfach(server, lager_voll, monkeypatch):
+    app, client = server
+    page = client.get("/neu").text
+    # In der Ablage (mit JavaScript) und als einfaches Feld (ohne JavaScript).
+    assert 'id="foto_fach" type="text" data-photo-place' in page
+    assert 'id="foto_fach_einfach" class="nojs" type="text" name="lagerfach"' in page
+
+    sent = client.post(
+        "/neu/foto", files=[("fotos", ("a.jpg", JPEG, "image/jpeg"))], data={"lagerfach": " A-03-2 "},
+        follow_redirects=False,
+    )
+    assert sent.status_code == 303
+    (draft,) = drafts.entries(lager_voll)
+    assert (draft.location, draft.input) == ("A-03-2", "")
+    fake_llm(monkeypatch, answers(suchbegriff="IRLZ44M"))
+    app.state.worker.run_once()
+    assert 'name="lagerfach" value="A-03-2"' in client.get(f"/vorschlag/{draft.id}").text
+    # Auch nach „neu suchen“ bleibt das Fach.
+    client.post(f"/vorschlag/{draft.id}/eingabe", data={"eingabe": "IRF9530"})
+    (new,) = drafts.entries(lager_voll)
+    assert (new.location, new.photo["files"]) == ("A-03-2", ["images/foto-1.jpg"])
+
+
+def test_foto_mit_lagerfach_ueber_api_und_cli(server, lager_voll, tmp_path, monkeypatch):
+    app, client = server
+    created = client.post(
+        "/api/v1/drafts/photo", files=[("photos", ("a.jpg", JPEG, "image/jpeg"))], data={"location": "B-07"}
+    )
+    assert created.status_code == 201 and created.json()["location"] == "B-07"
+    too_long = client.post(
+        "/api/v1/drafts/photo", files=[("photos", ("a.jpg", JPEG, "image/jpeg"))], data={"location": "x" * 81}
+    )
+    assert too_long.status_code == 400
+
+    monkeypatch.setattr(cli, "_require_root", lambda: lager_voll)
+    monkeypatch.setattr(cli, "load_config", lambda: LLM_CFG)
+    fake_llm(monkeypatch, answers(suchbegriff="IRLZ44M"))
+    photo_file = tmp_path / "bauteil.jpg"
+    photo_file.write_bytes(JPEG)
+    result = CliRunner().invoke(cli.app, ["draft", "new", "--foto", str(photo_file), "-l", "C-01"])
+    assert result.exit_code == 0, result.output
+    assert "Lagerfach: C-01  [von dir mitgegeben]" in result.output
+
+
+# ------------------------------------------------------------------ Von vorn, ab dem Foto (D39)
+
+
+def test_von_vorn_liest_das_foto_neu(lager_voll, monkeypatch):
+    calls = []
+    fake_llm(monkeypatch, answers(suchbegriff="IRLZ44M"), calls)  # falsch gelesen
+    old = drafts.create_from_photos(lager_voll, [("a.jpg", JPEG)], "A-03-2")
+    assert drafts.process(lager_voll, old.id, LLM_CFG)
+    assert drafts.load(lager_voll, old.id).input == "IRLZ44M"
+
+    new = drafts.restart(lager_voll, old.id, ["mouser"])
+    assert new.id != old.id
+    # Wie frisch fotografiert: ohne Suchbegriff, mit Fotos und Lagerfach, ohne Mouser.
+    assert (new.input, new.title, new.status) == ("", "Foto", "queued")
+    assert (new.skip, new.location) == (("mouser",), "A-03-2")
+    assert (new.photo["files"], new.photo["term"], new.photo["note"]) == (["images/foto-1.jpg"], "", "")
+    assert (new.folder / "images" / "foto-1.jpg").read_bytes() == JPEG
+    (entry,) = trash.entries(lager_voll)
+    assert (entry.kind, entry.name) == ("draft", "IRLZ44M")  # der alte liegt im Papierkorb
+
+    fake_llm(monkeypatch, answers(suchbegriff="IRLZ44N"), calls)
+    assert drafts.process(lager_voll, new.id, LLM_CFG)
+    ready = drafts.load(lager_voll, new.id)
+    assert [name for name, _ in calls].count("foto") == 2  # das Foto wurde noch einmal gelesen
+    assert (ready.input, ready.source("part")) == ("IRLZ44N", {"kind": "photo"})
+    assert ready.mouser["note"] == mouser.SKIPPED
+
+
+def test_von_vorn_behaelt_einen_berichtigten_suchbegriff(lager_voll, monkeypatch):
+    calls = []
+    fake_llm(monkeypatch, answers(suchbegriff="IRLZ44M"), calls)
+    old = prepared(lager_voll, [("a.jpg", JPEG)])
+    fixed = drafts.retry_with(lager_voll, old.id, "IRF9530")  # von Lukas berichtigt
+    assert drafts.process(lager_voll, fixed.id, LLM_CFG)
+    again = drafts.restart(lager_voll, fixed.id)
+    assert (again.input, again.skip, again.photo["note"]) == ("IRF9530", (), drafts.RETRY_NOTE)
+    assert drafts.process(lager_voll, again.id, LLM_CFG)
+    assert [name for name, _ in calls].count("foto") == 1  # nicht noch einmal gelesen
+
+    # Ein getippter Vorschlag ohne Fotos fängt mit derselben Eingabe von vorn an.
+    typed = drafts.create(lager_voll, "bc547", "Kiste 2")
+    assert drafts.process(lager_voll, typed.id)
+    fresh = drafts.restart(lager_voll, typed.id, ["mouser"])
+    assert (fresh.input, fresh.photo, fresh.location, fresh.skip) == ("bc547", None, "Kiste 2", ("mouser",))
+    with pytest.raises(ValueError, match="lässt sich nicht überspringen"):
+        drafts.restart(lager_voll, fresh.id, ["ki"])
+    (fresh.folder / drafts.LOCK_FILE).touch()
+    with pytest.raises(ValueError, match="wird gerade vorbereitet"):
+        drafts.restart(lager_voll, fresh.id)
+    with pytest.raises(drafts.DraftNotFound):
+        drafts.restart(lager_voll, typed.id)
+
+
+def test_erneut_ohne_mouser_faengt_beim_foto_an(server, lager_voll, monkeypatch):
+    app, client = server
+    client.post("/neu/foto", files=[("fotos", ("a.jpg", JPEG, "image/jpeg"))], data={"lagerfach": "A-03-2"})
+    calls = []
+    fake_llm(monkeypatch, answers(suchbegriff="IRLZ44M"), calls)
+    app.state.worker.run_once()
+    (old,) = drafts.entries(lager_voll)
+
+    again = client.post(f"/vorschlag/{old.id}/erneut", data={"mouser": "ohne"}, follow_redirects=False)
+    (new,) = drafts.entries(lager_voll)
+    assert new.id != old.id
+    assert (again.status_code, again.headers["location"]) == (303, f"/vorschlag/{new.id}")
+    assert (new.input, new.skip, new.location) == ("", ("mouser",), "A-03-2")
+    app.state.worker.run_once()
+    assert [name for name, _ in calls].count("foto") == 2
+    page = client.get(f"/vorschlag/{new.id}").text
+    assert 'aria-label="Erneut vorbereiten mit Mouser">Erneut mit Mouser</button>' in page and 'name="mouser" value="mit"' in page
+    assert "fängt von vorn an, mit dem Lesen des Fotos" in page
+    assert client.post("/vorschlag/20261127T091500Z/erneut", data={"mouser": "ohne"}).status_code == 404

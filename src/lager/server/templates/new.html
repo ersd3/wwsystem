@@ -16,6 +16,9 @@
         <input id="eingabe" type="text" name="eingabe" value="{{ eingabe }}" required maxlength="200"
                placeholder="z. B. irlz44 mosfet to220 oder HW-130 Motor Shield"
                autocomplete="off" autocapitalize="off" spellcheck="false"{% if fokus %} autofocus{% endif %}>
+        <label for="vorschlag_fach">Lagerfach (optional)</label>
+        <input id="vorschlag_fach" type="text" name="lagerfach" value="{{ vorschlag_fach }}" maxlength="{{ fach_max }}"
+               placeholder="z. B. A-03-2" autocomplete="off" autocapitalize="off" spellcheck="false">
         <p class="hint">
           Der Vorschlag wird im Hintergrund vorbereitet (Mouser, Netz, KI) und steht dann unten
           zum Prüfen.<span class="jsonly"> Statt zu tippen: „Foto“ nimmt das Bauteil oder das
@@ -33,10 +36,17 @@
             class="stack photo-form" data-max="{{ foto_max }}">
         <label for="fotos" class="nojs">oder Fotos des Bauteils oder seines Etiketts (bis zu {{ foto_max }})</label>
         <input id="fotos" type="file" name="fotos" accept="image/*" capture="environment" multiple>
+        {# Ohne JavaScript schickt das Formular dieses Feld; mit JavaScript das in der Ablage. #}
+        <label for="foto_fach_einfach" class="nojs">Lagerfach (optional)</label>
+        <input id="foto_fach_einfach" class="nojs" type="text" name="lagerfach" value="{{ vorschlag_fach }}"
+               maxlength="{{ fach_max }}" autocomplete="off" autocapitalize="off" spellcheck="false">
         <button type="submit" class="nojs">Vorschlag aus Fotos erstellen</button>
         <div class="photo-tray" hidden>
           <div class="photos photo-thumbs"></div>
           <p class="photo-text" role="status"></p>
+          <input id="foto_fach" type="text" data-photo-place maxlength="{{ fach_max }}"
+                 placeholder="Lagerfach (optional), z. B. A-03-2" aria-label="Lagerfach (optional)"
+                 autocomplete="off" autocapitalize="off" spellcheck="false">
           <div class="suggest-actions">
             <button type="button" data-photo-send>Vorschlag erstellen</button>
             <button type="button" class="quiet with-icon" data-photo-more aria-label="Weiteres Foto aufnehmen">{{ icons.camera() }}<span>+ Foto</span></button>

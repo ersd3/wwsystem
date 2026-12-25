@@ -190,6 +190,9 @@ button.chip:active { background: var(--bg); }
 .photo-tray .suggest-actions { flex-wrap: nowrap; gap: 8px; }
 .photo-tray button { padding-left: 14px; padding-right: 14px; white-space: nowrap; }
 .photo-tray .photo-cancel { margin-left: auto; padding-left: 12px; padding-right: 12px; }
+/* „Erneut vorbereiten“ und „… ohne Mouser“ nebeneinander; am Handy untereinander. */
+.again { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.again form { margin: 0; }
 /* Mit Fotos in der Ablage weicht das Textformular: kompakt auf dem Handy. */
 .suggest.has-photos .text-form { display: none; }
 .photo-tray[hidden] { display: none; }

@@ -908,6 +908,8 @@ def _echo_draft(draft: draftmod.Draft) -> None:
         f"{trashmod.local_time(draft.created)})"
     )
     typer.echo(f"  Stand: {draftmod.STATUS_LABELS[draft.status]}")
+    if draft.location:
+        typer.echo(f"  Lagerfach: {draft.location}  [von dir mitgegeben]")
     if draft.error:
         typer.echo(f"  Fehler: {draft.error}")
     for name in draftmod.FIELDS:
@@ -980,6 +982,9 @@ def draft_new(
     fotos: List[Path] = typer.Option(
         [], "--foto", help="Foto des Bauteils oder seines Etiketts statt einer Eingabe (mehrfach möglich)"
     ),
+    location: str = typer.Option(
+        "", "--location", "-l", help="Lagerfach gleich mitgeben; `lager draft save` übernimmt es"
+    ),
     as_json: bool = typer.Option(False, "--json"),
 ) -> None:
     """Legt einen Vorschlag an und bereitet ihn gleich vor. Gespeichert wird erst mit `lager draft save`.
@@ -996,9 +1001,9 @@ def draft_new(
                 photos = [(path.name, path.read_bytes()) for path in fotos]
             except OSError as e:
                 _fail(f"Das Foto lässt sich nicht lesen: {e}")
-            draft = draftmod.create_from_photos(root, photos)
+            draft = draftmod.create_from_photos(root, photos, location)
         else:
-            draft = draftmod.create(root, eingabe)
+            draft = draftmod.create(root, eingabe, location)
         draftmod.process(root, draft.id, load_config())  # False: ein laufender Server war schneller
         draft = draftmod.load(root, draft.id)
     except ValueError as e:
@@ -1078,7 +1083,9 @@ def draft_save(
     name: Optional[str] = typer.Option(None, "--name", "-n", help="Beschreibung"),
     manufacturer: Optional[str] = typer.Option(None, "--manufacturer", "-m", help="Hersteller"),
     quantity: int = typer.Option(0, "--quantity", "-q", help="Anfangsmenge"),
-    location: str = typer.Option("", "--location", "-l", help="Lagerfach"),
+    location: Optional[str] = typer.Option(
+        None, "--location", "-l", help="Lagerfach; ohne Angabe das beim Erstellen mitgegebene"
+    ),
     tags: Optional[str] = typer.Option(None, "--tags", help="Kommagetrennt"),
     aliases: Optional[str] = typer.Option(None, "--aliases", help="Kommagetrennt"),
     notes: Optional[str] = typer.Option(None, "--notes", help="Notizen"),
@@ -1106,7 +1113,7 @@ def draft_save(
         "name": chosen(name, "name"),
         "manufacturer": chosen(manufacturer, "manufacturer"),
         "quantity": quantity,
-        "location": location,
+        "location": draft.location if location is None else location,
         "tags": chosen_list(tags, "tags"),
         "aliases": chosen_list(aliases, "aliases"),
         "notes": chosen(notes, "notes"),
@@ -1128,13 +1135,23 @@ def draft_save(
 @draft_app.command("retry")
 def draft_retry(
     entwurf: str = typer.Argument(..., help="ID aus `lager draft list`"),
-    eingabe: str = typer.Argument(..., help="der berichtigte Suchbegriff"),
+    eingabe: str = typer.Argument(
+        "", help="der berichtigte Suchbegriff; ohne Angabe von vorn (Fotos werden neu gelesen)"
+    ),
+    without_mouser: bool = typer.Option(
+        False, "--ohne-mouser", help="Mouser überspringen: Recherche und KI füllen alle Felder"
+    ),
     as_json: bool = typer.Option(False, "--json"),
 ) -> None:
-    """Sucht mit einem anderen Suchbegriff neu: neuer Vorschlag (Fotos kommen mit), der alte in den Papierkorb."""
+    """Fängt einen Vorschlag von vorn an, wahlweise mit anderem Suchbegriff oder ohne Mouser:
+    neuer Vorschlag (Fotos und Lagerfach kommen mit), der alte in den Papierkorb."""
     root = _require_root()
     try:
-        draft = draftmod.retry_with(root, entwurf, eingabe)
+        skip = [mousermod.SKIP_KEY] if without_mouser else []
+        if eingabe.strip():
+            draft = draftmod.retry_with(root, entwurf, eingabe, skip)
+        else:
+            draft = draftmod.restart(root, entwurf, skip)
         draftmod.process(root, draft.id, load_config())
         draft = draftmod.load(root, draft.id)
     except ValueError as e:

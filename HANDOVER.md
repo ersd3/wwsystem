@@ -1,17 +1,17 @@
 # HANDOVER — Bauteile-Lagersystem „Lager“
 
-**Stand:** 2026-12-23, Version 0.12.0
+**Stand:** 2026-12-25, Version 0.13.0
 **Zuletzt bearbeitet von:** Claude Fable 5.2 (Claude Code), vorher Claude Opus 5.5
 **Vorgeschichte:** begonnen von einem lokalen LM-Studio-Agenten am 2026-11-11; die ganze Historie steht in Git.
 
 Dieses Dokument beschreibt den aktuellen Zustand. Regeln und Befehle in Kurzform stehen in
-[CLAUDE.md](CLAUDE.md), Konzept und Entscheidungen (D1–D38) in [KONZEPT.md](KONZEPT.md).
+[CLAUDE.md](CLAUDE.md), Konzept und Entscheidungen (D1–D39) in [KONZEPT.md](KONZEPT.md).
 
 ---
 
 ## 0. Einstieg für den nächsten Agenten
 
-**Stand in Git:** Alles bis Version 0.12.0 (Suche nach Lagerfach) ist committet und auf `main` gepusht.
+**Stand in Git:** Alles bis Version 0.13.0 (Lagerfach am Vorschlag, „ohne Mouser“) ist committet und auf `main` gepusht.
 **In Arbeit ist „Automatisch ergänzen“** (KONZEPT.md §6d, D25–D37). Fertig sind: das
 Grundgerüst „Vorschlag“ (Vorbereiten im Hintergrund), die Hinweise der KI mit Modellauswahl
 für alle (der Server lädt das Modell selbst, passend zum freien Grafikspeicher), Mouser als
@@ -31,7 +31,7 @@ git status --short
 .venv\Scripts\python.exe -m pytest tests -q
 ```
 
-- `pytest` muss 609 bestandene Tests melden. Wenn nicht, zuerst das klären.
+- `pytest` muss 625 bestandene Tests melden. Wenn nicht, zuerst das klären.
 - `git status` zeigt zwei Einträge, die **absichtlich nicht eingecheckt** sind und so bleiben,
   bis Lukas entscheidet (§10): `lager/categories.yaml` (geändert) und `lager/microcontroller/`
   (neu). Nicht committen, nicht zurücksetzen, nicht löschen. Die `config.yaml` taucht nicht
@@ -86,7 +86,8 @@ Lukas verwaltet privat eine große Sammlung elektronischer Bauteile. Das System 
 | – | Rückmeldung zu 0.6.0 (0.7.0): drei eigene Knöpfe mit neuem Design, eigene Seiten für Umbenennen und Löschen, Papierkorb-Seite mit Wiederherstellen, `config.yaml` lokal | fertig; von Lukas noch nicht ausprobiert |
 | A | Automatisch ergänzen (KONZEPT.md §6d): Vorschlag aus Mouser, KiCad-Bibliothek und lokaler KI-Recherche, Prüfseite | in Arbeit: Grundgerüst „Vorschlag“ (0.8.0, von Lukas ausprobiert, Wünsche umgesetzt), Hinweise der KI mit Modellauswahl (0.9.0, mit echtem Modell geprüft), Recherche über SearXNG und Vorausfüllen durch die KI (0.9.0–0.9.2, mit echten Diensten geprüft) Mouser (0.10.0, mit echtem Schlüssel geprüft) und Foto als Eingabe (0.11.0, mit echtem Modell und nachgebautem Etikett geprüft) fertig; offen: Probe am echten Handy, KiCad/3D, MCP (§9) |
 | – | Wünsche vom 2026-12-23 (0.11.0): Hinweis „gibt es schon im Lager“, größeres Notizen-Feld | fertig; von Lukas noch nicht ausprobiert |
-| – | Wünsche vom 2026-12-23 (0.12.0): Suche nach Lagerfach (Seite „Lagerfächer“, `?fach=`), Foto-Ablage ohne Wartezeit und kompakter | fertig; von Lukas noch nicht ausprobiert |
+| – | Wünsche vom 2026-12-23 (0.12.0): Suche nach Lagerfach (Seite „Lagerfächer“, `?fach=`), Foto-Ablage ohne Wartezeit und kompakter | fertig; von Lukas benutzt (Anmerkungen vom 2026-12-25 betrafen anderes) |
+| – | Wünsche vom 2026-12-25 (0.13.0): Lagerfach beim Erstellen eines Vorschlags mitgeben; Knopf „ohne Mouser“ neben „Erneut vorbereiten“ (fängt von vorn an, bei Fotos ab dem Foto) | fertig; die erste Fassung (Häkchen bei „Neu suchen“) hat Lukas verworfen; die jetzige hat er noch nicht ausprobiert |
 | 3b | HTTPS mit Kamera-Scanner in der Seite und Startbildschirm | offen |
 | 4 | MCP-Server für die Datenpflege durch lokale Agenten | offen |
 | 5 | Mengen ein- und ausbuchen mit Verlauf | offen |
@@ -234,6 +235,23 @@ lassen, (B) KiCad-Dateien als Bibliothek bereitstellen.
   - **Foto-Ablage:** keine Wartezeit mehr; „Vorschlag erstellen“, „+ Foto“ und „✕“ in einer
     Zeile, Vorschaubilder 64 px, das Textformular weicht der Ablage (`.has-photos`),
     kürzere Hinweistexte auf `/neu`.
+- **0.13.0 (2026-12-25, Wünsche von Lukas nach der ersten Nutzung, D39).** Geändert:
+  `drafts.py`, `mouser.py`, `cli.py`, `server/app.py`, `server/schemas.py`, Vorlagen
+  `new.html`, `draft.html`, `_drafts.html`, `style.css`, `app.js`, `tests/test_drafts.py`,
+  `tests/test_mouser.py`, `tests/test_photo.py`, Doku.
+  - **Lagerfach gleich mitgeben:** `drafts.create(root, text, location)` und
+    `create_from_photos(root, photos, location)`; `location` in `draft.yaml`,
+    `Draft.location`. Feld „Lagerfach (optional)“ im Textformular und in der Foto-Ablage;
+    `_draft_form` belegt das Feld auf der Prüfseite vor; `lager draft new -l`,
+    `lager draft save` nimmt es als Vorgabe.
+  - **Erneut vorbereiten ohne Mouser:** `drafts.restart(root, id, skip)` legt einen neuen
+    Vorschlag mit `skip: [mouser]` an (Fotos und Lagerfach kommen mit, ein aus Fotos
+    gelesener Suchbegriff wird neu gelesen, der alte in den Papierkorb); `mouser.stage`
+    fragt dann nicht an (`mouser.SKIPPED`). Knöpfe über das Makro `erneut` in `draft.html`
+    („Erneut vorbereiten“ + „ohne Mouser“, danach „Erneut mit Mouser“ + „ohne Mouser“);
+    Route `POST /vorschlag/<ID>/erneut` mit Feld `mouser` = ohne/mit; `lager draft retry
+    <ID> --ohne-mouser`; `POST /api/v1/drafts/<ID>/restart`. `retry_with` nimmt `skip`
+    ebenfalls (CLI und API), die Seite nutzt das nicht.
 
 ## 3. Arbeitsregeln
 
@@ -283,7 +301,8 @@ Python 3.14 ist für das Benutzerkonto installiert. Das venv liegt in `.venv` (n
 | `lager draft prepare <ID>` | Vorschlag noch einmal vorbereiten, z. B. nachdem LM Studio gestartet wurde |
 | `lager draft cancel <ID>` | Vorbereiten abbrechen; danach von Hand ergänzen |
 | `lager draft new --foto <Datei> [--foto <Datei>]` | Vorschlag aus bis zu vier Fotos (Bauteil, Verpackung, Etikett der Tüte): Die KI liest daraus den Suchbegriff |
-| `lager draft retry <ID> "<Suchbegriff>"` | mit einem anderen Suchbegriff neu suchen: neuer Vorschlag (Fotos kommen mit), der alte in den Papierkorb |
+| `lager draft retry <ID> ["<Suchbegriff>"] [--ohne-mouser]` | von vorn anfangen: neuer Vorschlag (Fotos und Lagerfach kommen mit), der alte in den Papierkorb. Ohne Suchbegriff werden Fotos neu gelesen; `--ohne-mouser` lässt Mouser aus (Recherche und KI füllen alles) |
+| `lager draft new "<Eingabe>" -l <Fach>` (auch mit `--foto`) | das Lagerfach gleich mitgeben; `lager draft save` übernimmt es, wenn `--location` fehlt |
 | `lager part new … [--trotzdem]`, `lager draft save … [--trotzdem]` | legen nichts an, wenn es das Bauteil unter einem Alias schon gibt; `--trotzdem` legt es doch an |
 | `lager draft pick <ID> <Nummer>` | einen Treffer aus der Auswahlliste von Mouser in den Vorschlag übernehmen (Nummer aus `lager draft show`); speichert nichts |
 | `lager ai models`, `lager ai use <Modell> [--denkstufe low\|standard]`, `lager ai status` | Modelle in LM Studio mit Anteil auf der Grafikkarte; Modell für alle wählen; Stand von KI, SearXNG und Mouser (nur ob ein Schlüssel eingetragen ist) |
@@ -495,6 +514,17 @@ config.yaml              Einstellungen dieses Rechners (nicht in Git, wird aus d
   `path`, `files[path, kind, ext, size, mtime]`), Rahmenfelder deutsch (`suche`, `anzahl`,
   `treffer`, `teile`, `dateien`, `warnungen`, `geloescht`, `papierkorb`, seit 0.12.0 `fach`
   in der Suche und `faecher`, `ohne_fach` in der Liste der Lagerfächer).
+- **Vorschlag, Zusätze (D39):** `location` in `draft.yaml` ist das von Lukas mitgegebene
+  Lagerfach (Text, höchstens 80 Zeichen, kein Eintrag in `fields`, keine Herkunft). `skip`
+  ist eine Liste ausgelassener Stufen; bekannt ist nur `mouser` (`drafts.SKIPPABLE`),
+  anderes wird beim Lesen verworfen und von `retry_with` abgelehnt. `skip` fehlt in der
+  Datei, wenn nichts ausgelassen wird. Beides wandert bei `retry_with` und `restart` in
+  den neuen Vorschlag (`location` immer, `skip` wie neu gewählt).
+- **Drei Wege zum zweiten Versuch:** `requeue` (dieselben Stufen am selben Vorschlag,
+  vorhandene Werte bleiben), `retry_with` (neuer Vorschlag mit anderem Suchbegriff),
+  `restart` (neuer Vorschlag von vorn: aus Fotos gelesener Suchbegriff wird neu gelesen,
+  ein getippter oder berichtigter bleibt). Die beiden letzten schieben den alten in den
+  Papierkorb, damit nichts endgültig gelöscht wird (D19).
 - **Lagerfach (D38):** `fach` (Web), `--location` (CLI), `location` (API) beschränken auf
   ein Fach und alles darunter (`search.location_matches`: gleicher Name oder Name plus
   Trennzeichen; Groß/Klein egal). `-` (`search.NO_LOCATION`) heißt „ohne Lagerfach“.
@@ -553,6 +583,8 @@ config.yaml              Einstellungen dieses Rechners (nicht in Git, wird aus d
   Lukas auf Deutsch („Lineare Spannungsregler“). Die Stichwortsuche ist unscharf; ohne den
   Filter `mouser._relevant` stehen fremde Teile in der Liste. Vereinzelt bricht Mouser die
   Verbindung ab; `_call` versucht es dann ein zweites Mal.
+- **Vorlagen werden beim Start geladen:** Nach einer Änderung an `templates/*.html` den
+  (Demo-)Server neu starten, sonst zeigt der Browser den alten Stand.
 - **Texte auf der Prüfseite und Tests:** `test_drafts.py` zählt, wie oft „von Mouser“ auf
   der Seite steht. Feste Texte der Seite deshalb anders formulieren.
 - **LM Studio bei Lukas:** Der Server lauscht auf Port **1235** (nicht 1234). Muse Glimmer
@@ -651,8 +683,18 @@ Was sich bewährt hat:
 
 ## 8. Geprüft und nicht geprüft
 
-- **Geprüft:** `pytest` → 609 Tests bestehen (darunter Mouser 46, Recherche 32, Fotos 30,
-  „gibt es schon“ und Notizen 25, Lagerfächer 26). Das
+- **Geprüft:** `pytest` → 625 Tests bestehen (darunter Mouser 52, Recherche 32, Fotos 35,
+  „gibt es schon“ und Notizen 25, Lagerfächer 26). Das PDF-Lesen wird mit einem im Test
+  erzeugten echten PDF geprüft.
+- **0.13.0 im Browser geprüft (2026-12-25, 375 px, Wegwerf-Lager):** Feld „Lagerfach
+  (optional)“ im Textformular; Foto-Ablage mit Lagerfach-Feld (übernimmt den Wert aus dem
+  Textformular, Kasten 275 px hoch); Liste der Vorschläge zeigt das Fach; Prüfseite mit
+  vorbelegtem Lagerfach. Mit `--mouser` (echter Schlüssel): „Erneut vorbereiten“ und „ohne
+  Mouser“ stehen nebeneinander; „ohne Mouser“ legt einen neuen Vorschlag ohne Händlerwerte
+  an, das Lagerfach bleibt, danach heißen die Knöpfe „Erneut mit Mouser“ und „ohne
+  Mouser“. Kein Überlauf, keine Fehler in Konsole und Server-Protokoll. **Nicht mit echten
+  Diensten geprüft:** der Neustart ab dem Foto mit echtem Modell und SearXNG (nur mit
+  Attrappen).
 - **0.12.0 im Browser geprüft (2026-12-23, 375 px, Wegwerf-Lager):** Seite „Lagerfächer“,
   Startseite mit `?fach=A-03` (Filterzeile, Kategorien bleiben im Fach), kein Überlauf.
   Foto-Ablage mit zwei Fotos: kein Herunterzählen, drei Knöpfe in einer Zeile, Kasten
@@ -800,7 +842,7 @@ man erkennt, dass er fertig ist.
      Stufe nach dem Muster von `mouser.py`; Schlüssel nur in der lokalen `config.yaml`.
      Offen: Bleibt die Herkunft beim gespeicherten Bauteil (KONZEPT.md §6d)?
    Fertig ist jeder Schritt mit Tests, Prüfung im Browser (und mit echten Diensten) und Doku.
-2. **Rückmeldung von Lukas zu 0.7.0 bis 0.11.0 einarbeiten,** sobald er die Knöpfe, den
+2. **Rückmeldung von Lukas zu 0.7.0 bis 0.13.0 einarbeiten,** sobald er die Knöpfe, den
    Papierkorb und „Automatisch ergänzen“ mit KI und Mouser an seinem Lager benutzt hat.
    Eine Frage dazu: Soll ein genauer Treffer zu einem Suchbegriff der KI von selbst
    übernommen werden (heute nur Auswahlliste, D35)?
@@ -829,6 +871,11 @@ man erkennt, dass er fertig ist.
 - **Test-Bauteile im Beispiel-Lager:** Unter `lager/microcontroller/` liegen drei Bauteile aus
   Lukas' Test, eines mit einem Datenblatt eines Herstellers. Sie sind nicht eingecheckt. Sollen
   sie ins Beispiel-Lager oder wieder weg?
+- **Lagerfach beim Erstellen:** Soll das zuletzt eingetragene Fach für das nächste Bauteil
+  stehen bleiben (heute ist das Feld nach jedem Vorschlag leer)?
+- **Ohne Mouser:** Soll „Erneut vorbereiten“ (ohne Zusatz) bei Foto-Vorschlägen ebenfalls
+  beim Foto anfangen? Heute lässt es die Stufen am selben Vorschlag noch einmal laufen und
+  liest das Foto nicht neu.
 - **Foto als Eingabe:** Reichen
   vier Fotos? Soll der Knopf auch in die Kopfzeile? Soll am Handy auch die Galerie gehen
   (heute öffnet der Knopf nur die Kamera)?

@@ -5,6 +5,31 @@
   {% if entwurf and not entwurf.reviewable %}<meta http-equiv="refresh" content="3">{% endif %}
 {% endblock %}
 {% block main %}
+{# Knöpfe „Erneut vorbereiten“. Der einfache Knopf lässt die Stufen am selben Vorschlag noch
+   einmal laufen. „ohne Mouser“ (und danach „mit Mouser“) fängt von vorn an: neuer Vorschlag,
+   bei Fotos ab dem Lesen der Fotos; der jetzige wandert in den Papierkorb. #}
+{% macro erneut(entwurf, mouser_aktiv) %}
+<div class="again">
+  {% set ohne = "mouser" in entwurf.skip %}
+  <form action="/vorschlag/{{ entwurf.id }}/erneut" method="post">
+    {% if ohne %}<input type="hidden" name="mouser" value="mit">{% endif %}
+    <button type="submit" class="quiet"{% if ohne %} aria-label="Erneut vorbereiten mit Mouser"{% endif %}>{{ "Erneut mit Mouser" if ohne else "Erneut vorbereiten" }}</button>
+  </form>
+  {% if mouser_aktiv or ohne %}
+  <form action="/vorschlag/{{ entwurf.id }}/erneut" method="post">
+    <input type="hidden" name="mouser" value="ohne">
+    {# Kurz beschriftet, damit beide Knöpfe am Handy nebeneinander passen. #}
+    <button type="submit" class="quiet" aria-label="Erneut vorbereiten ohne Mouser">ohne Mouser</button>
+  </form>
+  {% endif %}
+</div>
+{% if mouser_aktiv or ohne %}
+<p class="hint">
+  „Ohne Mouser“ fängt von vorn an{% if entwurf.photo and entwurf.photo.files %}, mit dem Lesen {{ "des Fotos" if entwurf.photo.files | length == 1 else "der Fotos" }}{% endif %}:
+  Recherche und KI füllen dann alle Felder. Der jetzige Vorschlag wandert in den Papierkorb.
+</p>
+{% endif %}
+{% endmacro %}
   {% import "_icons.html" as icons %}
   {% from "_source.html" import herkunft as zeige_herkunft %}
   <article class="detail">
@@ -68,9 +93,7 @@
         Du kannst die Werte trotzdem von Hand ergänzen und das Bauteil anlegen.
       </p>
       {% if not schreibschutz and not ai %}
-      <form action="/vorschlag/{{ entwurf.id }}/erneut" method="post">
-        <button type="submit" class="quiet">Erneut vorbereiten</button>
-      </form>
+      {{ erneut(entwurf, mouser_aktiv) }}
       {% endif %}
     </div>
     {% endif %}
@@ -116,12 +139,18 @@
         <input id="neue_eingabe" type="text" name="eingabe" value="{{ entwurf.input }}" required maxlength="200"
                autocomplete="off" autocapitalize="off" spellcheck="false">
         <p class="hint">
-          Es entsteht ein neuer Vorschlag mit diesem Suchbegriff{% if ph and ph.files %}; die Fotos kommen mit{% endif %}.
+          Es entsteht ein neuer Vorschlag mit diesem Suchbegriff{% if ph and ph.files %}; die Fotos kommen mit{% endif %}{% if entwurf.location %};
+          das Lagerfach „{{ entwurf.location }}“ bleibt{% endif %}.
           Der jetzige wandert in den Papierkorb.
         </p>
         <button type="submit" class="quiet">Neu suchen</button>
       </form>
     </details>
+    {% endif %}
+
+    {# Ohne KI-Kasten und ohne Fehler fehlte der Knopf sonst: bei eingerichtetem Mouser hier. #}
+    {% if not ai and entwurf.status != "failed" and mouser_aktiv and not schreibschutz %}
+      {{ erneut(entwurf, mouser_aktiv) }}
     {% endif %}
 
     {% set ms = entwurf.mouser %}
@@ -212,9 +241,7 @@
       <p class="meta">{{ ai.model }}{% if ai.seconds %} · {{ ai.seconds | string | replace(".", ",") }} s{% endif %}</p>
       {% endif %}
       {% if not schreibschutz %}
-      <form action="/vorschlag/{{ entwurf.id }}/erneut" method="post">
-        <button type="submit" class="quiet">Erneut vorbereiten</button>
-      </form>
+      {{ erneut(entwurf, mouser_aktiv) }}
       {% endif %}
     </section>
     {% endif %}

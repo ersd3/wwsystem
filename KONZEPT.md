@@ -430,6 +430,8 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
   status: ready                  # queued | running | ready | failed
   error: ''                      # Grund bei failed
   input: irlz44 mosfet to220     # was eingegeben wurde; bei Fotos der gelesene Suchbegriff
+  location: A-03-2               # Lagerfach, wenn Lukas es gleich mitgegeben hat (ab 0.13.0, D39)
+  skip: [mouser]                 # nur nach „Erneut vorbereiten ohne Mouser“: ausgelassene Stufen
   fields:                        # part, category, subcategory, name, manufacturer, aliases, tags, notes
     part:
       value: irlz44 mosfet to220
@@ -479,7 +481,8 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
 - **Zugänge:** Seite (siehe oben), CLI `lager draft new | list | show | pick | retry | save |
   discard` und API `GET/POST /api/v1/drafts`, `POST /api/v1/drafts/photo`,
   `GET/DELETE /api/v1/drafts/{id}`, `POST /api/v1/drafts/{id}/mouser` (Treffer übernehmen),
-  `POST /api/v1/drafts/{id}/retry` (anderer Suchbegriff). Speichern gibt es nur auf der
+  `POST /api/v1/drafts/{id}/retry` (anderer Suchbegriff), `POST /api/v1/drafts/{id}/restart`
+  (von vorn, wahlweise ohne Mouser). Speichern gibt es nur auf der
   Seite und in der CLI, bewusst nicht über die API (Grundsatz 1, D26).
 - **Weiter offen:** ob die Herkunft beim gespeicherten Bauteil erhalten bleibt (z. B.
   Datenblatt-Link und Händler-Nummer in der `part.yaml`). Heute verschwindet `draft.yaml` beim
@@ -864,6 +867,47 @@ und mehr als ein Foto soll möglich sein.
   ebenso gelesen (35 Sekunden). Im Browser bei 375 px geprüft: Knopf, Vorschaubilder,
   Herunterzählen, zweites Foto, Weiterleitung, Prüfseite mit Foto und gelesenem Text.
 
+**Stand: Lagerfach gleich mitgeben, erneut vorbereiten ohne Mouser (0.13.0, D39, Wünsche von Lukas vom 2026-12-25)**
+
+Zwei Anmerkungen von Lukas nach der ersten Nutzung:
+
+- **Lagerfach gleich mitgeben:** Im Kasten „Automatisch ergänzen“ steht unter dem Suchbegriff
+  das Feld „Lagerfach (optional)“; in der Foto-Ablage steht dasselbe Feld zwischen den
+  Vorschaubildern und den Knöpfen (ein im Textformular schon eingetragenes Fach wird
+  übernommen). Das Fach steht als `location` im Vorschlag, erscheint in der Liste der
+  Vorschläge und ist beim Prüfen schon im Formular eingetragen; ändern lässt es sich dort
+  weiter. Es ist eine Angabe von Lukas, kein Vorschlag: keine Herkunft, keine Stufe fasst es
+  an. CLI: `lager draft new … -l <Fach>`; `lager draft save` übernimmt es, wenn `--location`
+  fehlt. API: `location` in `POST /api/v1/drafts` und als Formularfeld in
+  `POST /api/v1/drafts/photo`.
+- **Erneut vorbereiten ohne Mouser:** Passt ein Vorschlag nicht (falscher Treffer bei Mouser,
+  dürftige Händlerangaben), steht neben „Erneut vorbereiten“ der Knopf „ohne Mouser“. Er
+  fängt von vorn an: Es entsteht ein neuer Vorschlag mit `skip: [mouser]`, Fotos und
+  Lagerfach kommen mit, der alte wandert samt allem Geladenen in den Papierkorb
+  (`drafts.restart`). Hat die KI den Suchbegriff aus den Fotos gelesen, liest sie die Fotos
+  noch einmal; ein getippter oder von Hand berichtigter Suchbegriff bleibt. Die Mouser-Stufe
+  fragt dann nicht an; die Recherche sucht Datenblatt, Hersteller und Beschreibung im Netz,
+  die KI füllt den Rest vor. Die Kennzeichnung bleibt ehrlich: Belegtes trägt „Quelle“,
+  alles andere „Vorschlag der KI, ohne Beleg“.
+- **Zurück:** Bei einem Vorschlag ohne Mouser heißen die Knöpfe „Erneut mit Mouser“ und
+  „ohne Mouser“; beide fangen von vorn an. „Erneut vorbereiten“ bei einem normalen Vorschlag
+  bleibt, wie es war (dieselben Stufen am selben Vorschlag). Der Knopf „ohne Mouser“
+  erscheint nur, wenn Mouser eingerichtet ist.
+- **Erste Fassung verworfen (Lukas, 2026-12-25):** ein Häkchen „Mouser überspringen“ im
+  Formular „Mit einem anderen Suchbegriff neu suchen“. Lukas wollte es als Knopf neben
+  „Erneut vorbereiten“, und der Versuch sollte wieder beim Foto anfangen.
+- **CLI:** `lager draft retry <ID> --ohne-mouser` (ohne Suchbegriff: von vorn wie der Knopf;
+  mit Suchbegriff: neuer Suchbegriff, wahlweise ohne Mouser). **API:**
+  `POST /api/v1/drafts/{id}/restart` mit `skip: ["mouser"]`; `skip` gibt es auch in
+  `POST /api/v1/drafts/{id}/retry`.
+- **Bewusst so:** Beim ersten Erstellen gibt es keinen Knopf „ohne Mouser“ (Lukas wollte ihn
+  für den zweiten Versuch); überspringen lässt sich nur Mouser, nicht die Recherche oder die
+  KI. Ein neuer Suchbegriff auf der Seite sucht wieder mit Mouser.
+- **Geprüft:** mit Attrappen in den Tests; im Browser bei 375 px die Felder und die Ablage
+  (Wegwerf-Lager) und die beiden Knöpfe mit echtem Mouser (`--mouser`: NE555P übernommen,
+  nach „ohne Mouser“ ein neuer Vorschlag ohne Händlerwerte, Lagerfach erhalten). Ein Lauf
+  mit echtem Modell und Foto steht aus.
+
 **Stand: „Gibt es schon im Lager“ und größeres Notizen-Feld (0.11.0, D37, Wunsch von Lukas vom 2026-12-23)**
 
 - **Wunsch:** Beim Anlegen (von Hand oder über einen Vorschlag, auch per Foto) soll das
@@ -1098,6 +1142,7 @@ beliebigen SQLite-Browser vollständig lesen und sinnvoll bearbeiten lassen.
 | – | Rückmeldung zu 0.6.0 (2026-11-26) | ✅ Bauteilseite mit drei eigenen Knöpfen (Bearbeiten, Umbenennen, Löschen) und eigenen Seiten, Papierkorb als Seite mit Wiederherstellen, `config.yaml` nur noch lokal mit Vorlage `config.example.yaml` (0.7.0) |
 | A | Automatisch ergänzen: Vorschlag aus Mouser, KiCad-Bibliothek und lokaler KI-Recherche, Prüfseite, Foto als Eingabe (§6d) | in Arbeit: Schritt 0 Modelle getestet (2026-11-27); Schritt 1 Grundgerüst „Vorschlag“ ✅ (0.8.0); Schritt 2 Mouser ✅ (0.10.0, mit echtem Schlüssel geprüft; DigiKey später); Schritt 3 Hinweise der KI mit Modellauswahl ✅ (0.9.0); Schritt 5 Recherche über SearXNG ✅ (0.9.0–0.9.2, SearXNG in Betrieb); KI füllt vor ✅ (0.9.2); Schritt 6 Foto als Eingabe ✅ (0.11.0, mit echtem Modell und nachgebautem Etikett geprüft); offen: Schritt 4 KiCad/3D, Schritt 7 MCP |
 | – | Wünsche vom 2026-12-23 | ✅ Hinweis „gibt es schon im Lager“ beim Anlegen und bei Vorschlägen, größeres Notizen-Feld (0.11.0, D37); Suche nach Lagerfach mit Seite „Lagerfächer“, Foto-Ablage ohne Wartezeit und kompakter (0.12.0, D38) |
+| – | Wünsche vom 2026-12-25 | ✅ Lagerfach beim Erstellen eines Vorschlags mitgeben; „Erneut vorbereiten ohne Mouser“, bei Fotos ab dem Foto (0.13.0, D39) |
 | 3b | HTTPS mit Kamera-Scanner in der Seite und Startbildschirm (PWA) | offen |
 | 4 | MCP-Server für die Datenpflege durch lokale Agenten | geht in Schritt 7 von §6d auf |
 | 5 | Mengen ein- und ausbuchen mit Verlauf (`movements`) | offen |
@@ -1183,3 +1228,4 @@ eigenes Foto (Bild vom Händler nur mit dessen Erlaubnis)?
 | D36 | 2026-12-23 | Foto als Eingabe (Auftrag von Lukas): Knopf „Foto“ auf „Neues Bauteil“ neben „Vorschlag erstellen“; die Kamera-App des Handys nimmt auf, die Seite verkleinert und sendet. Der Vorschlag entstand in 0.11.0 fünf Sekunden nach dem Foto von selbst (seit 0.12.0 mit dem Knopf in der Ablage, D38); „Weiteres Foto“ nimmt bis zu vier auf (Verbindung der beiden Wünsche „von selbst“ und „mehr als ein Foto“: Vorschlag von Claude). Erste Stufe `photo.py`: Die KI liest die Beschriftung und bildet den Suchbegriff, Herkunft `photo` („aus dem Foto gelesen“, ohne Beleg). Ohne lesbare Bezeichnung endet das Vorbereiten dort. „Mit anderem Suchbegriff neu suchen“ legt einen neuen Vorschlag an und schiebt den alten in den Papierkorb. Die Fotos kommen beim Speichern zum Bauteil (s. §6d „Stand: Foto als Eingabe“) |
 | D37 | 2026-12-23 | Doppelte Bauteile vermeiden (Wunsch von Lukas): Beim Anlegen und bei Vorschlägen zeigt das Programm Bauteile, die es unter derselben Bezeichnung oder einem Alias schon gibt (Schreibweise egal), dazu ähnliche als Hinweis. Seite und CLI legen bei einem sicheren Treffer nur mit ausdrücklichem „trotzdem“ an. Notizen-Feld so hoch wie sein Inhalt (s. §6d) |
 | D38 | 2026-12-23 | Suche nach Lagerfach (Wunsch von Lukas): `fach` beschränkt die Suche auf ein Fach und alles darunter (A-03 enthält A-03-2, nicht A-031); Seite „Lagerfächer“ mit allen Fächern, Link vom Lagerfach der Bauteilseite, CLI `part search -l` und `location list`, API `parts?location=` und `/locations`. Ohne neues Feld und ohne Schema für Fächer. Dazu: Die Wartezeit von fünf Sekunden nach einem Foto entfällt, erstellt wird mit dem Knopf in der Ablage (Wunsch von Lukas, ändert D36) (s. §6a, §6d) |
+| D39 | 2026-12-25 | Zwei Wünsche von Lukas nach der ersten Nutzung: (1) Beim Erstellen eines Vorschlags (getippt oder per Foto) lässt sich das Lagerfach gleich mitgeben; es steht als `location` im Vorschlag und beim Prüfen schon im Formular. (2) Neben „Erneut vorbereiten“ steht der Knopf „ohne Mouser“: Er fängt von vorn an (neuer Vorschlag mit `skip: [mouser]`, bei Fotos ab dem Lesen der Fotos, der alte in den Papierkorb); dann füllen Recherche und KI alle Felder, gekennzeichnet wie sonst. Nur Mouser lässt sich überspringen, und nur beim zweiten Versuch. Eine erste Fassung als Häkchen bei „Neu suchen“ hat Lukas verworfen (s. §6d) |
