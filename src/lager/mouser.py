@@ -35,7 +35,7 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import llm, names, research, websearch
+from . import images, llm, names, research, websearch
 
 NAME = "Mouser"
 API = "https://api.mouser.com/api/v1/search"
@@ -62,6 +62,7 @@ EMPTY = {
     "candidates": [],  # [{number, mouser_number, manufacturer, description, category, url, datasheet_url, exact}]
     "total": 0,  # Treffer der Stichwortsuche insgesamt
     "datasheet": None,  # {url, file}, wenn das Datenblatt geladen wurde
+    "image": None,  # {url, file}, wenn das Produktbild von Mouser geladen wurde
     "note": "",
 }
 _CANDIDATE_TEXT = ("number", "mouser_number", "manufacturer", "description", "category")
@@ -148,6 +149,7 @@ def _candidate(raw) -> dict | None:
         "category": llm.clean_text(raw.get("Category")),
         "url": _safe_url(raw.get("ProductDetailUrl")),
         "datasheet_url": _safe_url(raw.get("DataSheetUrl")),
+        "image_url": _safe_url(raw.get("ImagePath")),  # Produktbild
         "exact": False,
     }
 
@@ -278,12 +280,16 @@ def clean(raw) -> dict:
         candidate = {key: llm.clean_text(item.get(key)) for key in _CANDIDATE_TEXT}
         candidate["url"] = _safe_url(item.get("url"))
         candidate["datasheet_url"] = _safe_url(item.get("datasheet_url"))
+        candidate["image_url"] = _safe_url(item.get("image_url"))
         candidate["exact"] = item.get("exact") is True
         result["candidates"].append(candidate)
     del result["candidates"][MAX_CANDIDATES:]
     sheet = raw.get("datasheet")
     if isinstance(sheet, dict) and _safe_url(sheet.get("url")) and llm.clean_text(sheet.get("file")):
         result["datasheet"] = {"url": _safe_url(sheet["url"]), "file": llm.clean_text(sheet["file"])}
+    picture = raw.get("image")
+    if isinstance(picture, dict) and _safe_url(picture.get("url")) and llm.clean_text(picture.get("file")):
+        result["image"] = {"url": _safe_url(picture["url"]), "file": llm.clean_text(picture["file"])}
     return result
 
 
@@ -315,7 +321,7 @@ def apply(doc: dict, part: dict, folder: Path | None, step=None) -> None:
 
     Herkunft „von Mouser“ mit dem Link zur Produktseite. Die bisherige Bezeichnung (aus der
     Eingabe oder von der KI) bleibt als Alias auffindbar. Das Datenblatt wird geladen, wenn
-    der Vorschlag noch kein PDF hat.
+    der Vorschlag noch kein PDF hat, dazu das Produktbild als Bauteilbild (images/bild.*).
     """
     fields = doc.setdefault("fields", {})
     source = {"kind": "api", "name": NAME}
@@ -342,6 +348,44 @@ def apply(doc: dict, part: dict, folder: Path | None, step=None) -> None:
         fields["aliases"] = {"value": kept, "source": alias_source if kept else {}}
 
     section = doc.get("mouser") if isinstance(doc.get("mouser"), dict) else {}
+    _load_image(doc, part, folder, step, section)
+    _load_datasheet(doc, part, folder, step, section)
+
+
+def _load_image(doc: dict, part: dict, folder: Path | None, step, section: dict) -> None:
+    """Lädt das Produktbild von Mouser als Bauteilbild in den Vorschlag (images/bild.<Endung>).
+
+    Ein Bauteilbild, das nicht von Mouser stammt (von Hand dazugelegt), bleibt. Das Bild eines
+    früher gewählten Treffers wird ersetzt. Ein Fehler hält nichts auf.
+    """
+    url = part.get("image_url")
+    if not url or folder is None:
+        return
+    files = doc.setdefault("files", [])
+    main = f"{images.IMAGE_DIR}/{images.MAIN_STEM}."
+    present = [f for f in files if isinstance(f, dict) and str(f.get("path") or "").startswith(main)]
+    ours = [f for f in present if isinstance(f.get("source"), dict) and f["source"].get("name") == NAME]
+    if len(ours) != len(present):
+        return
+    if any(f["source"].get("url") == url for f in ours):
+        return  # dasselbe Bild liegt schon da
+    try:
+        ext, data = websearch.fetch_image(url)
+    except websearch.WebError as e:
+        if step is not None:
+            step(f"Produktbild von Mouser nicht geladen ({e})")
+        return
+    for old in ours:
+        folder.joinpath(*str(old["path"]).split("/")).unlink(missing_ok=True)
+        files.remove(old)
+    name = f"{main}{ext}"
+    (folder / images.IMAGE_DIR).mkdir(exist_ok=True)
+    folder.joinpath(*name.split("/")).write_bytes(data)
+    files.append({"path": name, "source": {"kind": "api", "name": NAME, "url": url}})
+    section["image"] = {"url": url, "file": name}
+
+
+def _load_datasheet(doc: dict, part: dict, folder: Path | None, step, section: dict) -> None:
     url = part.get("datasheet_url")
     if not url or folder is None or _has_pdf(doc):
         return

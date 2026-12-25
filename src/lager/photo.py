@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import llm, lmstudio
+from .images import detect  # noqa: F401 - hier weiter als photo.detect benutzt
 
 PHOTO_DIR = "images"
 MAX_PHOTOS = 4
@@ -74,23 +75,6 @@ EMPTY = {
     "seconds": 0.0,
     "note": "",
 }
-
-# Bildformate, die die Modelle lesen: erkannt am Anfang der Datei, nicht am Namen.
-_FORMATS = (
-    (b"\xff\xd8\xff", "jpg", "image/jpeg"),
-    (b"\x89PNG\r\n\x1a\n", "png", "image/png"),
-)
-
-
-def detect(data: bytes) -> tuple[str, str] | None:
-    """(Endung, MIME-Typ) eines Bildes nach seinem Inhalt; None, wenn es kein lesbares Format ist."""
-    for magic, ext, mime in _FORMATS:
-        if data.startswith(magic):
-            return ext, mime
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "webp", "image/webp"
-    return None
-
 
 def check(photos: list[tuple[str, bytes]]) -> list[tuple[str, bytes]]:
     """Prüft hochgeladene Fotos und gibt sie als (Dateiname im Vorschlag, Inhalt) zurück.

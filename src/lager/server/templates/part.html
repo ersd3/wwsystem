@@ -10,6 +10,16 @@
   </form>
   {% endif %}
 {% endmacro %}
+{# Knopf „Als Bauteilbild“ an einem Bild, das es noch nicht ist. #}
+{% macro image_button(f) %}
+  {% if not schreibschutz and f.ext in bild_endungen and f.path != teil.image %}
+  <form action="/p/{{ teil.part | urlencode }}/bild" method="post">
+    <input type="hidden" name="datei" value="{{ f.path }}">
+    <button type="submit" class="quiet as-image" title="{{ f.path }} als Bauteilbild festlegen"
+            aria-label="{{ f.path }} als Bauteilbild festlegen">Als Bild</button>
+  </form>
+  {% endif %}
+{% endmacro %}
 {% block main %}
   {% import "_icons.html" as icons %}
   {% if not teil %}
@@ -19,6 +29,10 @@
   <article class="detail">
     <h1>{{ teil.part }}</h1>
     {% if teil.name %}<p class="lead">{{ teil.name }}</p>{% endif %}
+    {% if teil.image %}
+    <a class="part-image" href="/files/{{ (teil.path ~ '/' ~ teil.image) | urlencode }}" target="_blank" rel="noopener"
+       title="Bild groß öffnen"><img src="/files/{{ (teil.path ~ '/' ~ teil.image) | urlencode }}" alt="Bild von {{ teil.part }}"></a>
+    {% endif %}
     {% if not schreibschutz %}
     <nav class="actions" aria-label="Bauteil ändern">
       <a class="action" href="/p/{{ teil.part | urlencode }}/bearbeiten">{{ icons.edit() }}<span>Bearbeiten</span></a>
@@ -75,8 +89,9 @@
         <li class="file-row">
           <a class="file" href="/files/{{ (teil.path ~ '/' ~ f.path) | urlencode }}">
             <span class="file-name">{{ f.path }}</span>
-            <span class="file-meta">{{ kind_label(f.kind) }} · {{ f.size | filesize }}</span>
+            <span class="file-meta">{{ kind_label(f.kind) }} · {{ f.size | filesize }}{% if f.path == teil.image %} · Bauteilbild{% endif %}</span>
           </a>
+          {{ image_button(f) }}
           {{ remove_button(f) }}
         </li>
         {% endfor %}
@@ -116,6 +131,22 @@
           Unterordner. Vorhandene Dateien werden nicht überschrieben.
         </p>
         <button type="submit" class="nojs">Hochladen</button>
+      </form>
+      {# Foto mit der Handy-Kamera: static/app.js verkleinert es und lädt es hoch. Das erste
+         Bild eines Bauteils wird sein Bauteilbild. Ohne JavaScript geht das Formular oben. #}
+      <form action="/p/{{ teil.part | urlencode }}/dateien" method="post" enctype="multipart/form-data"
+            class="stack jsonly photo-upload" data-auto-upload>
+        <input id="foto" class="file-hidden" type="file" name="dateien" accept="image/*" capture="environment"
+               data-shrink aria-label="Foto aufnehmen">
+        <button type="button" class="quiet with-icon" data-pick="foto">{{ icons.camera() }}<span>Foto aufnehmen</span></button>
+        <div class="upload-status" hidden>
+          <progress max="100" value="0"></progress>
+          <p class="upload-text" role="status"></p>
+        </div>
+        <p class="hint">
+          {{ "Ein weiteres Foto; das Bauteilbild legst du oben unter „Weitere Dateien“ fest." if teil.image
+             else "Das erste Bild wird das Bauteilbild: Es steht dann oben und in der Trefferliste." }}
+        </p>
       </form>
     </section>
     {% endif %}

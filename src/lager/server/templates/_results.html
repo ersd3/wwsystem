@@ -25,9 +25,15 @@
 <p class="summary">
   {{ treffer | length }} {{ "Bauteil" if treffer | length == 1 else "Bauteile" }}{% if q %} für „{{ q }}“{% endif %}{% if fach %} {{ ort }}{% endif %}
 </p>
+{# Bauteilbilder: Hat eines der Bauteile ein Bild, bekommt jede Karte den Platz dafür,
+   damit die Texte untereinander stehen. #}
+{% set mit_bild = treffer | selectattr("image") | list | length > 0 %}
 <ul class="cards">
   {% for t in treffer %}
   <li class="card">
+    {% if mit_bild %}
+    <a class="card-thumb" href="/p/{{ t.part | urlencode }}" tabindex="-1" aria-hidden="true">{% if t.image %}<img src="/files/{{ (t.path ~ '/' ~ t.image) | urlencode }}" alt="" loading="lazy" decoding="async">{% endif %}</a>
+    {% endif %}
     <a class="card-main" href="/p/{{ t.part | urlencode }}">
       <span class="part">{{ t.part }}</span>
       {% if t.name %}<span class="name">{{ t.name }}</span>{% endif %}

@@ -32,9 +32,14 @@ class Part(BaseModel):
     unit: str
     location: str
     notes: str
+    image: str = ""  # Bauteilbild, relativ zum Bauteil-Ordner (z. B. images/bild.jpg); leer = keines
     aliases: List[str]
     tags: List[str]
     files: List[FileEntry]
+
+
+class PartImage(BaseModel):
+    path: str  # Pfad eines Bildes im Bauteil-Ordner, z. B. images/foto-2.jpg
 
 
 class ExistingPart(Part):
@@ -177,6 +182,7 @@ class DraftMouserCandidate(BaseModel):
     category: str = ""  # Kategorie bei Mouser
     url: str = ""  # Produktseite
     datasheet_url: str = ""
+    image_url: str = ""  # Produktbild bei Mouser
     exact: bool = False  # Bestellnummer passt genau zu einem Suchbegriff
 
 
@@ -190,6 +196,7 @@ class DraftMouser(BaseModel):
     candidates: List[DraftMouserCandidate] = []
     total: int = 0  # Treffer der Stichwortsuche insgesamt
     datasheet: Optional[Dict[str, str]] = None  # {url, file}
+    image: Optional[Dict[str, str]] = None  # {url, file}: geladenes Produktbild
     note: str = ""
 
 
@@ -210,6 +217,7 @@ class Draft(BaseModel):
     error: str  # Grund bei failed, sonst leer
     input: str  # was eingegeben wurde; bei Fotos der Suchbegriff, den die KI gelesen hat
     title: str = ""  # Name für Listen: die Eingabe, sonst „Foto“
+    image: str = ""  # Datei des Vorschlags, die beim Speichern das Bauteilbild wird
     location: str = ""  # Lagerfach, das beim Erstellen mitgegeben wurde (kein Vorschlag)
     skip: List[str] = []  # ausgelassene Stufen, z. B. ["mouser"]
     path: str  # relativ zum Lager-Root

@@ -25,6 +25,7 @@ from . import dialogs as dialogmod
 from . import drafts as draftmod
 from . import mouser as mousermod
 from . import files as filesmod
+from . import images as imagesmod
 from . import indexer
 from . import labels as labelmod
 from . import parts as partmod
@@ -413,7 +414,44 @@ def part_show(
         for f in sorted(pdir.rglob("*"))
         if f.is_file() and f.name != "part.yaml"
     ]
-    _print({"ordner": str(pdir), "daten": data, "dateien": files}, as_json)
+    image = imagesmod.main_image(f["pfad"] for f in files)
+    _print({"ordner": str(pdir), "daten": data, "bild": image, "dateien": files}, as_json)
+
+
+@part_app.command("image")
+def part_image(
+    bezeichnung: str = typer.Argument(..., help="Bauteil-Bezeichnung"),
+    datei: str = typer.Argument(
+        "", help="Bild im Bauteil-Ordner, z. B. images/foto-2.jpg; ohne Angabe wird nur angezeigt"
+    ),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Zeigt das Bauteilbild und die Bilder eines Bauteils oder legt ein Bild als Bauteilbild fest.
+
+    Das Bauteilbild heißt images/bild.<Endung>; fehlt es, gilt das erste Bild in images/.
+    """
+    root = _require_root()
+    found = partmod.find_part(root, bezeichnung)
+    if found is None:
+        _fail(f"Teil nicht gefunden: {bezeichnung}")
+    pdir, _data = found
+    if datei.strip():
+        try:
+            imagesmod.set_main_image(pdir, datei)
+        except ValueError as e:
+            _fail(str(e))
+        _refresh_index(root)
+    pictures = imagesmod.pictures_in(pdir)
+    result = {"teil": pdir.name, "bild": pictures[0] if pictures else "", "bilder": pictures}
+    if as_json:
+        _print(result, True)
+        return
+    if not pictures:
+        typer.echo(f"{pdir.name} hat noch kein Bild. Hinzufügen: lager part attach {pdir.name} <Bilddatei>")
+        return
+    typer.echo(f"Bauteilbild: {pictures[0]}")
+    for other in pictures[1:]:
+        typer.echo(f"  weiteres Bild: {other}")
 
 
 @part_app.command("attach")

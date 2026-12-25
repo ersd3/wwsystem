@@ -1,17 +1,17 @@
 # HANDOVER — Bauteile-Lagersystem „Lager“
 
-**Stand:** 2026-12-25, Version 0.13.0
+**Stand:** 2026-12-25, Version 0.14.0
 **Zuletzt bearbeitet von:** Claude Fable 5.2 (Claude Code), vorher Claude Opus 5.5
 **Vorgeschichte:** begonnen von einem lokalen LM-Studio-Agenten am 2026-11-11; die ganze Historie steht in Git.
 
 Dieses Dokument beschreibt den aktuellen Zustand. Regeln und Befehle in Kurzform stehen in
-[CLAUDE.md](CLAUDE.md), Konzept und Entscheidungen (D1–D39) in [KONZEPT.md](KONZEPT.md).
+[CLAUDE.md](CLAUDE.md), Konzept und Entscheidungen (D1–D40) in [KONZEPT.md](KONZEPT.md).
 
 ---
 
 ## 0. Einstieg für den nächsten Agenten
 
-**Stand in Git:** Alles bis Version 0.13.0 (Lagerfach am Vorschlag, „ohne Mouser“) ist committet und auf `main` gepusht.
+**Stand in Git:** Alles bis Version 0.14.0 (Bauteilbild) ist committet und auf `main` gepusht.
 **In Arbeit ist „Automatisch ergänzen“** (KONZEPT.md §6d, D25–D37). Fertig sind: das
 Grundgerüst „Vorschlag“ (Vorbereiten im Hintergrund), die Hinweise der KI mit Modellauswahl
 für alle (der Server lädt das Modell selbst, passend zum freien Grafikspeicher), Mouser als
@@ -31,7 +31,7 @@ git status --short
 .venv\Scripts\python.exe -m pytest tests -q
 ```
 
-- `pytest` muss 625 bestandene Tests melden. Wenn nicht, zuerst das klären.
+- `pytest` muss 663 bestandene Tests melden. Wenn nicht, zuerst das klären.
 - `git status` zeigt zwei Einträge, die **absichtlich nicht eingecheckt** sind und so bleiben,
   bis Lukas entscheidet (§10): `lager/categories.yaml` (geändert) und `lager/microcontroller/`
   (neu). Nicht committen, nicht zurücksetzen, nicht löschen. Die `config.yaml` taucht nicht
@@ -87,6 +87,7 @@ Lukas verwaltet privat eine große Sammlung elektronischer Bauteile. Das System 
 | A | Automatisch ergänzen (KONZEPT.md §6d): Vorschlag aus Mouser, KiCad-Bibliothek und lokaler KI-Recherche, Prüfseite | in Arbeit: Grundgerüst „Vorschlag“ (0.8.0, von Lukas ausprobiert, Wünsche umgesetzt), Hinweise der KI mit Modellauswahl (0.9.0, mit echtem Modell geprüft), Recherche über SearXNG und Vorausfüllen durch die KI (0.9.0–0.9.2, mit echten Diensten geprüft) Mouser (0.10.0, mit echtem Schlüssel geprüft) und Foto als Eingabe (0.11.0, mit echtem Modell und nachgebautem Etikett geprüft) fertig; offen: Probe am echten Handy, KiCad/3D, MCP (§9) |
 | – | Wünsche vom 2026-12-23 (0.11.0): Hinweis „gibt es schon im Lager“, größeres Notizen-Feld | fertig; von Lukas noch nicht ausprobiert |
 | – | Wünsche vom 2026-12-23 (0.12.0): Suche nach Lagerfach (Seite „Lagerfächer“, `?fach=`), Foto-Ablage ohne Wartezeit und kompakter | fertig; von Lukas benutzt (Anmerkungen vom 2026-12-25 betrafen anderes) |
+| – | Bauteilbild (0.14.0, D40): Bild in Trefferliste und Bauteilseite, Produktbild von Mouser, eigene Fotos, „Als Bild“ | fertig; von Lukas noch nicht ausprobiert |
 | – | Wünsche vom 2026-12-25 (0.13.0): Lagerfach beim Erstellen eines Vorschlags mitgeben; Knopf „ohne Mouser“ neben „Erneut vorbereiten“ (fängt von vorn an, bei Fotos ab dem Foto) | fertig; die erste Fassung (Häkchen bei „Neu suchen“) hat Lukas verworfen; die jetzige hat er noch nicht ausprobiert |
 | 3b | HTTPS mit Kamera-Scanner in der Seite und Startbildschirm | offen |
 | 4 | MCP-Server für die Datenpflege durch lokale Agenten | offen |
@@ -252,6 +253,23 @@ lassen, (B) KiCad-Dateien als Bibliothek bereitstellen.
     Route `POST /vorschlag/<ID>/erneut` mit Feld `mouser` = ohne/mit; `lager draft retry
     <ID> --ohne-mouser`; `POST /api/v1/drafts/<ID>/restart`. `retry_with` nimmt `skip`
     ebenfalls (CLI und API), die Seite nutzt das nicht.
+- **0.14.0 (2026-12-25, Auftrag von Lukas, D40): Bauteilbild.** Geändert: `images.py` (neu),
+  `search.py`, `websearch.py`, `mouser.py`, `drafts.py`, `photo.py`, `cli.py`,
+  `server/app.py`, `server/schemas.py`, Vorlagen `part.html`, `_results.html`, `draft.html`,
+  `style.css`, `app.js`, `tests/test_images.py` (neu), `tests/test_mouser.py`, `README.md`,
+  Doku.
+  - **Regel:** `images.main_image(paths)`: `images/bild.*`, sonst das erste Bild in
+    `images/`, sonst das erste Bild im Ordner. `search._part_dict` liefert es als `image`
+    (aus den Dateien im Index berechnet, kein neues Feld im Schema).
+  - **Anzeige:** `.card-thumb` in `_results.html`, `.part-image` in `part.html`, Vorschau
+    in `draft.html` („wird das Bauteilbild“, `Draft.image`).
+  - **Festlegen:** `images.set_main_image` (umbenennen nach `images/bild.<Endung>`, das
+    bisherige wird `foto-<n>`); `POST /p/<teil>/bild`, `lager part image`,
+    `PUT /api/v1/parts/<teil>/image`.
+  - **Mouser:** `image_url` je Treffer (`ImagePath`), `mouser._load_image` beim Übernehmen,
+    `websearch.fetch_image` (prüft den Inhalt, höchstens 5 MB, nur öffentliche Adressen).
+  - **Foto aufnehmen** auf der Bauteilseite: zweites Formular mit `data-auto-upload` und
+    `data-shrink`; `lagerShrink` in `app.js` ist jetzt eine gemeinsame Funktion.
 
 ## 3. Arbeitsregeln
 
@@ -289,7 +307,8 @@ Python 3.14 ist für das Benutzerkonto installiert. Das venv liegt in `.venv` (n
 | `lager part show <TEIL>` | `part.yaml` und Dateien aus dem Ordner zeigen |
 | `lager part search [begriff] [-c kategorie] [-l fach]` | im Index suchen; `-l A-03` zeigt, was in Fach A-03 und darunter liegt, `-l -` die Bauteile ohne Fach |
 | `lager location list [begriff]` | alle Lagerfächer mit Zahl und ersten Namen ihrer Bauteile |
-| `lager part attach <TEIL> <datei>… [--move]` | Dateien aufnehmen |
+| `lager part attach <TEIL> <datei>… [--move]` | Dateien aufnehmen (das erste Bild wird das Bauteilbild) |
+| `lager part image <TEIL> [<Bild im Ordner>]` | Bauteilbild und Bilder zeigen oder ein Bild als Bauteilbild festlegen (es heißt danach `images/bild.<Endung>`) |
 | `lager part detach <TEIL> <datei>…` | Dateien in den Papierkorb |
 | `lager part open <TEIL> [--file PFAD \| --folder]` | Datenblatt, Datei oder Ordner öffnen |
 | `lager index rebuild`, `lager index status` | Index neu aufbauen, Zustand zeigen |
@@ -359,6 +378,8 @@ src/lager/
                     ins eigene Netz (check_public_url); _open ist die einzige Netz-Stelle
   research.py       Recherche-Stufe: queries_for, Auswahl durch die KI, Datenblatt laden,
                     Lesen mit Belegprüfung (verify), clean; füllt nur Lücken (NOT_NEEDED)
+  images.py         Bauteilbild: main_image (Regel nach Dateinamen), set_main_image
+                    (umbenennen), pictures_in, detect (Bildformat nach Inhalt)
   photo.py          Fotos als Eingabe: detect, check (Bildformat nach Inhalt), read, stage
                     (erste Stufe: KI liest die Beschriftung und bildet die Eingabe), clean
   mouser.py         Mouser-Stufe: api_key, search_exact, search_keyword, own_terms, _relevant
@@ -415,6 +436,7 @@ tests/
   test_photo.py          Fotos als Eingabe: Bildformate, Stufe, neu suchen, Seiten, API, CLI
   test_duplicates.py     „Gibt es schon im Lager“: Kern, Seiten, API, CLI; Höhe des Notizen-Felds
   test_locations.py      Suche nach Lagerfach: Kern, Startseite, Seite „Lagerfächer“, API, CLI
+  test_images.py         Bauteilbild: Regel, Festlegen, Trefferliste, Bauteilseite, API, CLI, Bild laden
 tools/
   demo_server.py         Wegwerf-Lager mit Server für Sichtprüfungen im Browser (§7a); --ki mit LM Studio,
                          Websuche und Mouser; --mouser nur mit Mouser
@@ -434,6 +456,13 @@ config.yaml              Einstellungen dieses Rechners (nicht in Git, wird aus d
   Ordner mit Präfix `_` oder `.` ignoriert der Scanner (`_vorlage`, `_papierkorb`, `_entwuerfe`,
   `.lager`).
   Dateien: PDFs direkt im Bauteil-Ordner, `3d/`, `kicad/`, `images/` für die anderen Arten.
+- **Bauteilbild (D40):** ergibt sich aus den Dateinamen, steht in keiner Datei:
+  `images/bild.<jpg|jpeg|png|webp|gif>`, sonst das erste Bild in `images/` (natürlich
+  sortiert), sonst das erste Bild im Ordner (`images.main_image`). Das Bauteil nennt es im
+  Feld `image` (relativ zum Bauteil-Ordner, leer = keines). Festlegen benennt um und
+  überschreibt nie: Das bisherige `bild.*` wird `foto-<n>.<Endung>`. Im Vorschlag liegt das
+  Produktbild von Mouser als `images/bild.<Endung>` mit `source` {kind: api, name: Mouser,
+  url}; Abschnitt `mouser.image` = {url, file}.
 - **Bezeichnung (D17):** so, wie sie eingegeben wurde; gültiger Ordnername unter Windows und Linux
   (`names.check`); im ganzen Lager eindeutig ohne Rücksicht auf Groß/Klein (D11). Sie ist der
   Ordnername und die Adresse `/p/<Bezeichnung>` (in Adressen kodiert, Leerzeichen als `%20`).
@@ -576,6 +605,11 @@ config.yaml              Einstellungen dieses Rechners (nicht in Git, wird aus d
 - **Fotos im Browser prüfen:** Das Werkzeug zum Hochladen setzt eine Datei auf das
   Dateifeld; das löst denselben Ablauf aus wie die Kamera. Den Knopf selbst nicht anklicken
   (er öffnet den Dateidialog des Betriebssystems).
+- **Bilder im Test-Lager:** IRLZ44N hat schon `images/foto.JPG` (und damit ein Bauteilbild);
+  für Tests ohne Bild IRF540N nehmen. Die Trefferliste des Test-Lagers hat deshalb in jeder
+  Karte den Platz für ein Bild.
+- **Produktbilder von Mouser** kommen als WebP, auch wenn die Adresse auf `.jpg` endet;
+  deshalb richtet sich die Endung nach dem Inhalt (`images.detect`).
 - **„Gibt es schon“ in Tests:** Das Test-Lager enthält IRLZ44N (Alias IRLZ44NTR), IRF540N
   und IRF9540N. Ein Test, der ein Bauteil unter einem dieser Namen oder Aliase anlegt,
   braucht `trotzdem` im Formular.
@@ -686,6 +720,12 @@ Was sich bewährt hat:
 - **Geprüft:** `pytest` → 625 Tests bestehen (darunter Mouser 52, Recherche 32, Fotos 35,
   „gibt es schon“ und Notizen 25, Lagerfächer 26). Das PDF-Lesen wird mit einem im Test
   erzeugten echten PDF geprüft.
+- **0.14.0 geprüft (2026-12-25):** `pytest` 663 (Bauteilbild 33, Mouser 57). Mit echtem
+  Mouser (`--mouser`, 375 px): Vorschlag NE555P lädt das Produktbild (WebP, 150 × 150),
+  nach dem Speichern steht es in der Trefferliste (56 px) und oben auf der Bauteilseite;
+  „Foto aufnehmen“ lädt ein verkleinertes Foto hoch, „Als Bild“ macht es zum Bauteilbild,
+  das bisherige heißt dann `foto-1.webp`. Kein Überlauf, keine Fehler in Konsole und
+  Server-Protokoll. **Nicht geprüft:** „Foto aufnehmen“ mit der Kamera eines echten Handys.
 - **0.13.0 im Browser geprüft (2026-12-25, 375 px, Wegwerf-Lager):** Feld „Lagerfach
   (optional)“ im Textformular; Foto-Ablage mit Lagerfach-Feld (übernimmt den Wert aus dem
   Textformular, Kasten 275 px hoch); Liste der Vorschläge zeigt das Fach; Prüfseite mit
@@ -834,14 +874,8 @@ man erkennt, dass er fertig ist.
    **Als Nächstes, nach Absprache mit Lukas:**
    - **Rückmeldung zur Foto-Funktion einarbeiten,** sobald Lukas sie am Handy benutzt hat
      (Zahl der Fotos, Lesbarkeit echter Bauteile, Ablage auf dem Handy).
-   - **Bild je Bauteil** (Wunsch von Lukas vom 2026-12-23 „für später“, noch kein Auftrag):
-     KONZEPT.md §10, Idee C. Die Fotos liegen schon in `images/` des Bauteils.
-   - **Recherche mit echten Bauteilen nachschärfen** (Ergebnisse der echten Läufe in
-     KONZEPT.md §6d).
-   - **Weitere Händler** (DigiKey, sobald Lukas einen Schlüssel hat): jede Quelle als eigene
-     Stufe nach dem Muster von `mouser.py`; Schlüssel nur in der lokalen `config.yaml`.
-     Offen: Bleibt die Herkunft beim gespeicherten Bauteil (KONZEPT.md §6d)?
-   Fertig ist jeder Schritt mit Tests, Prüfung im Browser (und mit echten Diensten) und Doku.
+   - **Bauteilbild: fertig** (0.14.0, D40), siehe KONZEPT.md §6d „Stand: Bauteilbild“. Offen:
+     Rückmeldung von Lukas (Größe in der Liste, leere Plätze, Qualität der Bilder von Mouser).
 2. **Rückmeldung von Lukas zu 0.7.0 bis 0.13.0 einarbeiten,** sobald er die Knöpfe, den
    Papierkorb und „Automatisch ergänzen“ mit KI und Mouser an seinem Lager benutzt hat.
    Eine Frage dazu: Soll ein genauer Treffer zu einem Suchbegriff der KI von selbst
@@ -879,7 +913,10 @@ man erkennt, dass er fertig ist.
 - **Foto als Eingabe:** Reichen
   vier Fotos? Soll der Knopf auch in die Kopfzeile? Soll am Handy auch die Galerie gehen
   (heute öffnet der Knopf nur die Kamera)?
-- **Bild je Bauteil** (Lukas: „später“): Wann, und woher kommt das Bild bei Teilen ohne Foto?
+- **Bauteilbild:** Sollen Bauteile ohne Bild in der Liste einen leeren Platz behalten (heute
+  ja, sobald ein Bauteil der Liste ein Bild hat)? Sollen für die Liste verkleinerte
+  Fassungen erzeugt werden (bräuchte das Paket Pillow)? Soll die Recherche bei Teilen ohne
+  Mouser-Treffer ein Bild im Netz suchen?
 - **Automatisch ergänzen** (KONZEPT.md §6d): Welche Händler-Schlüssel später (DigiKey)? KiCad-Dateien von LCSC (`easyeda2kicad`, nur privat)
   nutzen? Soll die Herkunft (z. B. Datenblatt-Link) beim gespeicherten Bauteil in der
   `part.yaml` bleiben?

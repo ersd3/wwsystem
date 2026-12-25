@@ -289,7 +289,10 @@
     <ul class="drafts">
       {% for f in entwurf.files %}
       <li>
-        <span><a class="path" href="/vorschlag/{{ entwurf.id }}/datei/{{ f.path | urlencode }}" target="_blank" rel="noopener">{{ f.path }}</a> <span class="meta">{{ f.size | filesize }}</span></span>
+        {% if f.path == entwurf.image %}
+        <a class="draft-image" href="/vorschlag/{{ entwurf.id }}/datei/{{ f.path | urlencode }}" target="_blank" rel="noopener"><img src="/vorschlag/{{ entwurf.id }}/datei/{{ f.path | urlencode }}" alt="Bauteilbild" loading="lazy"></a>
+        {% endif %}
+        <span><a class="path" href="/vorschlag/{{ entwurf.id }}/datei/{{ f.path | urlencode }}" target="_blank" rel="noopener">{{ f.path }}</a> <span class="meta">{{ f.size | filesize }}{% if f.path == entwurf.image %} · wird das Bauteilbild{% endif %}</span></span>
         {{ zeige_herkunft(describe_source(f.source)) }}
       </li>
       {% endfor %}

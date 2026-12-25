@@ -9,6 +9,7 @@ import re
 import sqlite3
 from typing import Any, Sequence
 
+from . import images as imagesmod
 from . import names as namesmod
 
 MAX_LIMIT = 500
@@ -39,6 +40,7 @@ def _part_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
         "ORDER BY CASE kind WHEN 'datasheet' THEN 0 ELSE 1 END, rel_path",
         (part_id,),
     )
+    files = files.fetchall()
     return {
         "part": row["part"],
         "name": row["name"],
@@ -51,6 +53,8 @@ def _part_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
         "unit": row["unit"],
         "location": row["location"],
         "notes": row["notes"],
+        # Bauteilbild, relativ zum Bauteil-Ordner ("" = keines); Regel in images.py.
+        "image": imagesmod.main_image(f["rel_path"] for f in files),
         "aliases": [r["alias"] for r in aliases],
         "tags": [r["tag"] for r in tags],
         "files": [

@@ -41,7 +41,7 @@ import yaml
 
 from . import assist
 from . import files as filesmod
-from . import mouser, names, photo, research, trash
+from . import images, mouser, names, photo, research, trash
 from . import parts as partmod
 
 DRAFT_DIR = "_entwuerfe"
@@ -130,6 +130,11 @@ class Draft:
             return self.input
         return PHOTO_TITLE if self.photo else self.id
 
+    @property
+    def image(self) -> str:
+        """Das Bild, das beim Speichern das Bauteilbild wird (Regel in images.py); "" = keines."""
+        return images.main_image(item.path for item in self.files)
+
     def value(self, name: str):
         return self.fields[name]["value"]
 
@@ -157,6 +162,7 @@ class Draft:
                 for item in self.files
             ],
             "title": self.title,
+            "image": self.image,
             "photo": dict(self.photo) if self.photo is not None else None,
             "ai": dict(self.ai) if self.ai is not None else None,
             "mouser": dict(self.mouser) if self.mouser is not None else None,

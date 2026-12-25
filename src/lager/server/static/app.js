@@ -166,7 +166,8 @@ document.addEventListener('submit', function (event) {
     var box = form.querySelector('.upload-status');
     var bar = box && box.querySelector('progress');
     var text = box && box.querySelector('.upload-text');
-    var number = input.files ? input.files.length : 0;
+    var chosen = Array.prototype.slice.call(input.files || []);
+    var number = chosen.length;
     if (!box || !number) return;
 
     var label = number === 1 ? '1 Datei' : number + ' Dateien';
@@ -220,7 +221,20 @@ document.addEventListener('submit', function (event) {
 
     request.open('POST', form.action);
     request.responseType = 'document';
-    request.send(data);
+    if (!input.hasAttribute('data-shrink')) {
+      request.send(data);
+      return;
+    }
+    // Fotos von der Kamera: verkleinert und unter dem Namen foto.<Endung> schicken (der
+    // Server hängt bei Bedarf eine Nummer an).
+    Promise.all(chosen.map(lagerShrink)).then(function (blobs) {
+      var small = new FormData();
+      blobs.forEach(function (blob) {
+        var ext = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
+        small.append(input.name, blob, 'foto.' + ext);
+      });
+      request.send(small);
+    });
   }
 
   // Auf dem Dokument lauschen: gilt auch, nachdem der Seiteninhalt ersetzt wurde.
@@ -230,6 +244,35 @@ document.addEventListener('submit', function (event) {
     if (input.form.hasAttribute('data-auto-upload')) upload(input.form, input);
   });
 })();
+
+// Verkleinert ein Foto auf höchstens 1600 Pixel Kantenlänge und speichert es als JPEG neu:
+// Das geht schneller und entfernt die Angaben in der Bilddatei (Ort, Gerät). Geht das nicht
+// (alter Browser, unbekanntes Format), kommt das Original zurück.
+function lagerShrink(file) {
+  var EDGE = 1600;
+  if (!window.createImageBitmap) return Promise.resolve(file);
+  return createImageBitmap(file)
+    .then(function (bitmap) {
+      var scale = Math.min(1, EDGE / Math.max(bitmap.width, bitmap.height));
+      if (scale === 1 && file.type !== 'image/jpeg') return file; // z. B. ein Screenshot
+      var canvas = document.createElement('canvas');
+      canvas.width = Math.round(bitmap.width * scale);
+      canvas.height = Math.round(bitmap.height * scale);
+      canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      return new Promise(function (resolve) {
+        canvas.toBlob(function (blob) { resolve(blob || file); }, 'image/jpeg', 0.85);
+      });
+    })
+    .catch(function () { return file; });
+}
+
+// Ein Knopf mit data-pick="<ID>" öffnet das (unsichtbare) Dateifeld mit dieser ID,
+// z. B. „Foto aufnehmen“ auf der Bauteilseite.
+document.addEventListener('click', function (event) {
+  var button = event.target.closest ? event.target.closest('[data-pick]') : null;
+  var input = button ? document.getElementById(button.getAttribute('data-pick')) : null;
+  if (input) input.click();
+});
 
 // Fotos als Eingabe (Seite „Neues Bauteil“): Der Knopf „Foto“ öffnet am Handy die Kamera.
 // Die Fotos sammeln sich in einer Ablage (bis zu data-max); „Vorschlag erstellen“ schickt sie
@@ -250,7 +293,6 @@ document.addEventListener('submit', function (event) {
   var place = form.querySelector('[data-photo-place]'); // Lagerfach in der Ablage
   var typed = document.getElementById('vorschlag_fach'); // Lagerfach im Textformular
   var MAX = parseInt(form.getAttribute('data-max'), 10) || 4;
-  var EDGE = 1600; // längste Kante nach dem Verkleinern, in Pixeln
 
   var photos = [];
   var urls = [];
@@ -287,25 +329,6 @@ document.addEventListener('submit', function (event) {
     });
   }
 
-  // Verkleinert ein Foto auf EDGE Pixel und speichert es als JPEG neu. Geht das nicht
-  // (alter Browser, unbekanntes Format), wird das Original geschickt.
-  function shrink(file) {
-    if (!window.createImageBitmap) return Promise.resolve(file);
-    return createImageBitmap(file)
-      .then(function (bitmap) {
-        var scale = Math.min(1, EDGE / Math.max(bitmap.width, bitmap.height));
-        if (scale === 1 && file.type !== 'image/jpeg') return file; // z. B. ein Screenshot
-        var canvas = document.createElement('canvas');
-        canvas.width = Math.round(bitmap.width * scale);
-        canvas.height = Math.round(bitmap.height * scale);
-        canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-        return new Promise(function (resolve) {
-          canvas.toBlob(function (blob) { resolve(blob || file); }, 'image/jpeg', 0.85);
-        });
-      })
-      .catch(function () { return file; });
-  }
-
   function failed(message) {
     busy = false;
     problem = message;
@@ -318,7 +341,7 @@ document.addEventListener('submit', function (event) {
     problem = '';
     show();
     text.textContent = count() + ' · wird vorbereitet …';
-    Promise.all(photos.map(shrink)).then(function (blobs) {
+    Promise.all(photos.map(lagerShrink)).then(function (blobs) {
       var data = new FormData();
       blobs.forEach(function (blob, index) {
         var ext = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';

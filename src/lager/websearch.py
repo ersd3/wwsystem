@@ -36,6 +36,7 @@ SEARCH_TIMEOUT = 30
 FETCH_TIMEOUT = 25
 MAX_HTML_BYTES = 3 * 1024 * 1024
 MAX_PDF_BYTES = 30 * 1024 * 1024
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
 
 class WebError(Exception):
@@ -242,6 +243,29 @@ def pdf_to_text(data: bytes, max_pages: int = PDF_PAGES) -> tuple[str, str]:
     if text and glyphs > len(text) / 3:
         text = ""
     return " ".join(title.split()), text
+
+
+def fetch_image(url: str) -> tuple[str, bytes]:
+    """Lädt ein Bild (JPEG, PNG oder WebP) und gibt (Endung, Inhalt) zurück; WebError bei Problemen.
+
+    Was geladen wurde, wird am Inhalt geprüft, nicht am Namen oder an der Angabe des Servers.
+    """
+    from . import images  # hier, damit websearch ohne das Lager-Paket lesbar bleibt
+
+    check_public_url(url)
+    try:
+        with _open(url, FETCH_TIMEOUT, "image/jpeg,image/png,image/webp;q=0.9,*/*;q=0.1") as response:
+            data = response.read(MAX_IMAGE_BYTES + 1)
+    except urllib.error.HTTPError as e:
+        raise WebError(f"Die Seite antwortet mit Fehler {e.code}.") from e
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        raise WebError(f"Die Seite ist nicht erreichbar ({getattr(e, 'reason', None) or e}).") from e
+    if len(data) > MAX_IMAGE_BYTES:
+        raise WebError(f"Das Bild ist größer als {MAX_IMAGE_BYTES // (1024 * 1024)} MB.")
+    kind = images.detect(data)
+    if kind is None:
+        raise WebError("Die Datei ist kein Bild (JPEG, PNG oder WebP).")
+    return kind[0], data
 
 
 def fetch(url: str) -> Page:

@@ -465,6 +465,7 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
                   description: …, category: MOSFETs, url: …, datasheet_url: …, exact: true}]
     total: 82                    # Treffer der Stichwortsuche insgesamt
     datasheet: null              # {url, file}, wenn das Datenblatt von Mouser geladen wurde
+    image: null                  # {url, file}, wenn das Produktbild geladen wurde (ab 0.14.0, D40)
     note: ''                     # z. B. „Mouser ist nicht eingerichtet …“
   research:                      # Recherche im Netz (ab 0.9.0, D32)
     queries: [IRLZ44N datasheet, irlz44 mosfet to220]
@@ -529,9 +530,10 @@ speichert. Dieselbe Funktion soll später ein KI-Assistent anstoßen können.
   weiter. Eine abgebrochene Verbindung wird einmal wiederholt. Der Schlüssel steht in der
   Adresse der Anfrage; deshalb nennt keine Fehlermeldung die Adresse.
 - **Aufwand:** je Vorschlag 2 bis 6 Anfragen (Grenze von Mouser: 30 je Minute, 1000 am Tag).
-- **Bewusst nicht dabei:** Bilder der Treffer (das Handy müsste sie bei Mouser abrufen;
-  der Link „Seite bei Mouser“ zeigt sie), Preise und Bestand (ändern sich laufend),
-  Kennwerte als Felder.
+- **Bewusst nicht dabei:** Bilder in der Auswahlliste (das Handy müsste sie bei Mouser
+  abrufen; der Link „Seite bei Mouser“ zeigt sie), Preise und Bestand (ändern sich laufend),
+  Kennwerte als Felder. Seit 0.14.0 wird das Produktbild eines übernommenen Treffers als
+  Bauteilbild geladen (siehe „Stand: Bauteilbild“).
 - **Nebenbei:** Ein PDF, dessen Text nur aus Zeichennamen besteht („/G72/G69 …“, beim
   Datenblatt des IRLZ44N von Mouser gesehen), zählt als nicht lesbar; die Warnungen von
   `pypdf` zu Schriften sind abgeschaltet.
@@ -867,6 +869,51 @@ und mehr als ein Foto soll möglich sein.
   ebenso gelesen (35 Sekunden). Im Browser bei 375 px geprüft: Knopf, Vorschaubilder,
   Herunterzählen, zweites Foto, Weiterleitung, Prüfseite mit Foto und gelesenem Text.
 
+**Stand: Bauteilbild (0.14.0, D40, Auftrag von Lukas vom 2026-12-25)**
+
+Lukas möchte ein Bild je Bauteil, „damit man das Objekt schneller erkennen kann“.
+
+- **Wo es zu sehen ist:** klein (56 Pixel) links in jeder Karte der Trefferliste, groß oben
+  auf der Bauteilseite (Antippen öffnet das Bild), beim Prüfen eines Vorschlags mit dem
+  Vermerk „wird das Bauteilbild“. Hat in einer Trefferliste kein Bauteil ein Bild, entfällt
+  der Platz; sonst bleibt er bei Bauteilen ohne Bild leer, damit die Texte untereinander
+  stehen. Die Bilder der Liste lädt der Browser erst, wenn sie ins Bild kommen.
+- **Welches Bild es ist, bestimmen die Dateinamen** im Bauteil-Ordner (`images.py`), keine
+  Angabe in `part.yaml` und keine Spalte im Index:
+  1. ein Bild mit dem Namen `bild.<jpg|jpeg|png|webp|gif>`, zuerst in `images/`,
+  2. sonst das erste Bild in `images/` (sortiert wie beschriftet: `foto-2` vor `foto-10`),
+  3. sonst das erste Bild irgendwo im Ordner.
+  So lässt es sich auch im Explorer festlegen: die Datei `bild.jpg` nennen. SVG zählt nicht
+  (kann Skripte enthalten).
+- **Woher es kommt:**
+  - **Mouser:** Wird ein Treffer übernommen (von selbst oder durch „Übernehmen“), lädt das
+    Programm sein Produktbild als `images/bild.<Endung>` in den Vorschlag (Herkunft „von
+    Mouser“). Wählt Lukas einen anderen Treffer, wird es ersetzt. Ein Bild, das nicht von
+    Mouser stammt, bleibt. Lädt es nicht, hält das nichts auf. Die Schnittstelle liefert nur
+    ein kleines Bild (150 × 150 Pixel); größere Fassungen ließen sich am 2026-12-25 nicht
+    abrufen.
+  - **Eigenes Foto:** Die Fotos aus „Foto als Eingabe“ kommen beim Speichern nach `images/`
+    (`foto-1.jpg` …). Gibt es kein `bild.*`, ist das erste Foto das Bauteilbild. Kommt bei
+    einem Foto-Vorschlag ein Produktbild von Mouser dazu, geht dieses vor: Das Foto zeigt oft
+    nur das Etikett der Tüte.
+  - **Nachträglich:** Auf der Bauteilseite steht unter „Dateien hinzufügen“ der Knopf „Foto
+    aufnehmen“ (Kamera des Handys; die Seite verkleinert das Foto wie bei Vorschlägen und
+    lädt es hoch). Jede hochgeladene Bilddatei geht genauso.
+- **Festlegen:** In der Dateiliste der Bauteilseite hat jedes andere Bild den Knopf „Als
+  Bild“. Das gewählte Bild heißt danach `images/bild.<Endung>`; das bisherige wird nicht
+  überschrieben, sondern heißt dann `foto-<n>.<Endung>` (`images.set_main_image`). CLI:
+  `lager part image <Bezeichnung> [Datei]`; API: `PUT /api/v1/parts/{part}/image`. Das
+  Bauteil nennt sein Bild im Feld `image` (API, `--json`); `lager part show` zeigt es als
+  `bild`.
+- **Bewusst so:** keine verkleinerten Fassungen auf dem Server (dafür wäre ein zusätzliches
+  Paket nötig); Fotos sind vom Browser schon auf 1600 Pixel verkleinert. Keine Bilder in der
+  Auswahlliste von Mouser (das Handy müsste sie dort abrufen). Die Recherche im Netz sucht
+  keine Bilder. Produktbilder sind fremde Bilder: Sie gehören ins eigene Lager, nicht ins
+  öffentliche Repository (wie fremde Datenblätter).
+- **Geprüft:** mit Attrappen in den Tests; mit echtem Mouser im Wegwerf-Lager bei 375 px
+  (NE555P: Produktbild geladen, nach dem Speichern in Trefferliste und Bauteilseite; Foto
+  über „Foto aufnehmen“ hochgeladen und mit „Als Bild“ zum Bauteilbild gemacht).
+
 **Stand: Lagerfach gleich mitgeben, erneut vorbereiten ohne Mouser (0.13.0, D39, Wünsche von Lukas vom 2026-12-25)**
 
 Zwei Anmerkungen von Lukas nach der ersten Nutzung:
@@ -1143,6 +1190,7 @@ beliebigen SQLite-Browser vollständig lesen und sinnvoll bearbeiten lassen.
 | A | Automatisch ergänzen: Vorschlag aus Mouser, KiCad-Bibliothek und lokaler KI-Recherche, Prüfseite, Foto als Eingabe (§6d) | in Arbeit: Schritt 0 Modelle getestet (2026-11-27); Schritt 1 Grundgerüst „Vorschlag“ ✅ (0.8.0); Schritt 2 Mouser ✅ (0.10.0, mit echtem Schlüssel geprüft; DigiKey später); Schritt 3 Hinweise der KI mit Modellauswahl ✅ (0.9.0); Schritt 5 Recherche über SearXNG ✅ (0.9.0–0.9.2, SearXNG in Betrieb); KI füllt vor ✅ (0.9.2); Schritt 6 Foto als Eingabe ✅ (0.11.0, mit echtem Modell und nachgebautem Etikett geprüft); offen: Schritt 4 KiCad/3D, Schritt 7 MCP |
 | – | Wünsche vom 2026-12-23 | ✅ Hinweis „gibt es schon im Lager“ beim Anlegen und bei Vorschlägen, größeres Notizen-Feld (0.11.0, D37); Suche nach Lagerfach mit Seite „Lagerfächer“, Foto-Ablage ohne Wartezeit und kompakter (0.12.0, D38) |
 | – | Wünsche vom 2026-12-25 | ✅ Lagerfach beim Erstellen eines Vorschlags mitgeben; „Erneut vorbereiten ohne Mouser“, bei Fotos ab dem Foto (0.13.0, D39) |
+| – | Bauteilbild (Wunsch vom 2026-12-23, Auftrag vom 2026-12-25) | ✅ Bild in Trefferliste und Bauteilseite, Produktbild von Mouser, eigene Fotos, „Als Bild“ festlegen (0.14.0, D40) |
 | 3b | HTTPS mit Kamera-Scanner in der Seite und Startbildschirm (PWA) | offen |
 | 4 | MCP-Server für die Datenpflege durch lokale Agenten | geht in Schritt 7 von §6d auf |
 | 5 | Mengen ein- und ausbuchen mit Verlauf (`movements`) | offen |
@@ -1177,13 +1225,8 @@ Symbole erscheinen direkt in KiCad.
   Zusammenführen mehrerer Symboldateien, getestete KiCad-Version.
 - Empfehlung: B1 ist ein guter, abgeschlossener Schritt; B3 erst, wenn B1 läuft.
 
-**C. Ein Bild je Bauteil** (Lukas, 2026-12-23: „später“, noch kein Auftrag). Er möchte auf
-einen Blick erkennen, was ein Bauteil ungefähr ist. Erste Einschätzung: Die Fotos aus
-„Foto als Eingabe“ liegen schon im Ordner `images/` des Bauteils. Fehlt noch: ein Bild als
-„das Bauteilbild“ festlegen (das erste in `images/` oder ein Eintrag in `part.yaml`), ein
-kleines Vorschaubild in der Trefferliste und oben auf der Bauteilseite, und ein Weg, bei
-vorhandenen Bauteilen ein Foto aufzunehmen. Offen: Woher kommt das Bild bei Teilen ohne
-eigenes Foto (Bild vom Händler nur mit dessen Erlaubnis)?
+**C. Ein Bild je Bauteil** (Lukas, 2026-12-23). **Umgesetzt in 0.14.0**, siehe §6d „Stand:
+Bauteilbild“ und D40.
 
 ## 11. Entscheidungsprotokoll
 
@@ -1229,3 +1272,4 @@ eigenes Foto (Bild vom Händler nur mit dessen Erlaubnis)?
 | D37 | 2026-12-23 | Doppelte Bauteile vermeiden (Wunsch von Lukas): Beim Anlegen und bei Vorschlägen zeigt das Programm Bauteile, die es unter derselben Bezeichnung oder einem Alias schon gibt (Schreibweise egal), dazu ähnliche als Hinweis. Seite und CLI legen bei einem sicheren Treffer nur mit ausdrücklichem „trotzdem“ an. Notizen-Feld so hoch wie sein Inhalt (s. §6d) |
 | D38 | 2026-12-23 | Suche nach Lagerfach (Wunsch von Lukas): `fach` beschränkt die Suche auf ein Fach und alles darunter (A-03 enthält A-03-2, nicht A-031); Seite „Lagerfächer“ mit allen Fächern, Link vom Lagerfach der Bauteilseite, CLI `part search -l` und `location list`, API `parts?location=` und `/locations`. Ohne neues Feld und ohne Schema für Fächer. Dazu: Die Wartezeit von fünf Sekunden nach einem Foto entfällt, erstellt wird mit dem Knopf in der Ablage (Wunsch von Lukas, ändert D36) (s. §6a, §6d) |
 | D39 | 2026-12-25 | Zwei Wünsche von Lukas nach der ersten Nutzung: (1) Beim Erstellen eines Vorschlags (getippt oder per Foto) lässt sich das Lagerfach gleich mitgeben; es steht als `location` im Vorschlag und beim Prüfen schon im Formular. (2) Neben „Erneut vorbereiten“ steht der Knopf „ohne Mouser“: Er fängt von vorn an (neuer Vorschlag mit `skip: [mouser]`, bei Fotos ab dem Lesen der Fotos, der alte in den Papierkorb); dann füllen Recherche und KI alle Felder, gekennzeichnet wie sonst. Nur Mouser lässt sich überspringen, und nur beim zweiten Versuch. Eine erste Fassung als Häkchen bei „Neu suchen“ hat Lukas verworfen (s. §6d) |
+| D40 | 2026-12-25 | Bauteilbild (Auftrag von Lukas): ein Bild je Bauteil in der Trefferliste und oben auf der Bauteilseite. Welches es ist, bestimmen die Dateinamen im Bauteil-Ordner (`images/bild.*`, sonst das erste Bild in `images/`), nicht `part.yaml` oder der Index; festlegen heißt umbenennen, das bisherige Bild bleibt als `foto-<n>` erhalten. Quellen: das Produktbild von Mouser bei einem übernommenen Treffer, eigene Fotos (Vorschlag oder „Foto aufnehmen“ auf der Bauteilseite). Ohne verkleinerte Fassungen auf dem Server und ohne Bilder aus der Recherche (Vorschlag von Claude zu Regel und Quellen; s. §6d „Stand: Bauteilbild“) |

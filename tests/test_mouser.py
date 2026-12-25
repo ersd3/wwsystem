@@ -99,6 +99,7 @@ def test_genaue_suche_nimmt_nur_die_genaue_nummer(shop):
         "category": "MOSFETs",
         "url": "https://www.mouser.de/ProductDetail/IRLZ44NPBF",
         "datasheet_url": SHEET,
+        "image_url": "",
         "exact": True,
     }
     # Auch die Mouser-Nummer zählt als genaue Bestellnummer.
@@ -325,7 +326,7 @@ def test_abschnitt_von_hand_geaendert_wird_bereinigt():
     assert (cleaned["match"], cleaned["total"], cleaned["selected"]) == ("", 0, "942-X")
     assert cleaned["candidates"] == [{
         "number": "X", "mouser_number": "", "manufacturer": "", "description": "", "category": "",
-        "url": "", "datasheet_url": "", "exact": False,
+        "url": "", "datasheet_url": "", "image_url": "", "exact": False,
     }]
     assert cleaned["datasheet"] is None
     assert mouser.clean(None) == mouser.EMPTY
@@ -768,3 +769,103 @@ def test_api_und_cli_ohne_mouser(server, lager_voll, shop, monkeypatch):
     (draft,) = drafts.entries(lager_voll)
     with_mouser = runner.invoke(cli.app, ["draft", "retry", draft.id, "--json"])
     assert json.loads(with_mouser.output)["mouser"]["match"] == "exact"
+
+
+# ------------------------------------------------------------------ Produktbild als Bauteilbild (D40)
+
+BILD = "http://93.184.216.34/images/irlz44npbf.jpg"  # öffentliche Adresse als Zahl
+BILD_ANDERES = "http://93.184.216.34/images/irlz44pbf.png"
+JPEG = b"\xff\xd8\xff\xe0" + b"produktbild"
+PNG = b"\x89PNG\r\n\x1a\n" + b"anderes-produktbild"
+
+
+@pytest.fixture()
+def bilder(monkeypatch):
+    """Attrappe für das Laden von Bildern: Adresse -> (Endung, Inhalt); merkt sich die Abrufe."""
+    store = {BILD: ("jpg", JPEG), BILD_ANDERES: ("png", PNG)}
+    calls = []
+
+    def fetch_image(url):
+        calls.append(url)
+        if url not in store:
+            raise websearch.WebError("Die Seite antwortet mit Fehler 404.")
+        return store[url]
+
+    monkeypatch.setattr(websearch, "fetch_image", fetch_image)
+    return calls
+
+
+def test_produktbild_wird_das_bauteilbild(lager_voll, shop, bilder):
+    shop.exact["irlz44npbf"] = [dict(IRLZ44NPBF, ImagePath=BILD)]
+    ready = prepared(lager_voll, "IRLZ44NPBF")
+    assert bilder == [BILD]
+    assert ready.mouser["candidates"][0]["image_url"] == BILD
+    assert ready.mouser["image"] == {"url": BILD, "file": "images/bild.jpg"}
+    assert ready.image == "images/bild.jpg"
+    (picture,) = [f for f in ready.files if f.path == "images/bild.jpg"]
+    assert picture.source == {"kind": "api", "name": "Mouser", "url": BILD}
+    assert (ready.folder / "images" / "bild.jpg").read_bytes() == JPEG
+
+    part_dir, errors = drafts.save(lager_voll, ready.id, "mosfets", "IRLZ44NPBF", {})
+    assert errors == []
+    assert (part_dir / "images" / "bild.jpg").read_bytes() == JPEG
+
+
+def test_produktbild_geht_vor_dem_eigenen_foto(lager_voll, shop, bilder, monkeypatch):
+    """Das Foto zeigt oft nur das Etikett der Tüte; das Bild von Mouser zeigt das Bauteil."""
+    calls = []
+    fake_llm(monkeypatch, {
+        "foto": {"gelesen": ["IRLZ44NPBF"], "suchbegriff": "IRLZ44NPBF", "gesehen": "Etikett", "sicherheit": "hoch"},
+        "einordnung": EINORDNUNG, "ausfuellen": AUSFUELLEN, "quellen": {"datenblatt": -1, "quellen": []},
+    }, calls)
+    monkeypatch.setattr(websearch, "search", lambda base, query, limit=8: [])
+    shop.exact["irlz44npbf"] = [dict(IRLZ44NPBF, ImagePath=BILD)]
+    draft = drafts.create_from_photos(lager_voll, [("a.jpg", JPEG)])
+    assert drafts.process(lager_voll, draft.id, LLM_CFG)
+    ready = drafts.load(lager_voll, draft.id)
+    assert sorted(f.path for f in ready.files if f.path.startswith("images/")) == ["images/bild.jpg", "images/foto-1.jpg"]
+    assert ready.image == "images/bild.jpg"
+
+
+def test_anderer_treffer_ersetzt_das_produktbild(lager_voll, shop, bilder):
+    shop.keyword["irlz44"] = (8, [dict(IRLZ44NPBF, ImagePath=BILD), dict(IRLZ44PBF, ImagePath=BILD_ANDERES)])
+    ready = prepared(lager_voll, "irlz44")
+    assert ready.mouser["match"] == "choice" and ready.image == "" and bilder == []  # noch nichts übernommen
+
+    first = drafts.choose_candidate(lager_voll, ready.id, "942-IRLZ44NPBF")
+    assert first.image == "images/bild.jpg"
+    second = drafts.choose_candidate(lager_voll, ready.id, "942-IRLZ44PBF")
+    assert second.image == "images/bild.png" and second.mouser["image"]["url"] == BILD_ANDERES
+    assert [f.path for f in second.files if f.path.startswith("images/")] == ["images/bild.png"]
+    assert not (second.folder / "images" / "bild.jpg").exists()
+    assert (second.folder / "images" / "bild.png").read_bytes() == PNG
+    # Denselben Treffer noch einmal wählen lädt nicht noch einmal.
+    drafts.choose_candidate(lager_voll, ready.id, "942-IRLZ44PBF")
+    assert bilder == [BILD, BILD_ANDERES]
+
+
+def test_produktbild_fehlt_oder_laedt_nicht(lager_voll, shop, bilder):
+    shop.exact["irlz44npbf"] = [dict(IRLZ44NPBF, ImagePath="http://93.184.216.34/images/fehlt.jpg")]
+    ready = prepared(lager_voll, "IRLZ44NPBF")
+    # Der Vorschlag ist trotzdem fertig, nur ohne Bild.
+    assert (ready.status, ready.mouser["match"], ready.mouser["image"], ready.image) == ("ready", "exact", None, "")
+    assert any("Produktbild von Mouser nicht geladen" in entry["text"] for entry in ready.log)
+    # Unsichere Adressen kommen gar nicht erst in den Vorschlag.
+    shop.exact["ne555p"] = [part("NE555P", ImagePath="javascript:alert(1)")]
+    assert prepared(lager_voll, "NE555P").mouser["candidates"][0]["image_url"] == ""
+
+
+def test_eigenes_bauteilbild_im_vorschlag_bleibt(lager_voll, shop, bilder):
+    shop.keyword["irlz44"] = (8, [dict(IRLZ44NPBF, ImagePath=BILD)])
+    ready = prepared(lager_voll, "irlz44")
+    # Lukas hat von Hand ein Bild dazugelegt (ohne Herkunft von Mouser).
+    (ready.folder / "images").mkdir()
+    (ready.folder / "images" / "bild.png").write_bytes(PNG)
+    path = ready.folder / drafts.DRAFT_FILE
+    doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    doc["files"].append({"path": "images/bild.png", "source": {}})
+    path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+    chosen = drafts.choose_candidate(lager_voll, ready.id, "942-IRLZ44NPBF")
+    assert bilder == [] and chosen.mouser["image"] is None
+    assert (chosen.folder / "images" / "bild.png").read_bytes() == PNG

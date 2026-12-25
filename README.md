@@ -64,6 +64,8 @@ lager index status
 ```bat
 lager part attach IRLZ44N C:\Downloads\irlz44n.pdf
 lager part attach IRLZ44N TO-220.step TO-220.kicad_mod --move
+lager part attach IRLZ44N foto.jpg                     # das erste Bild wird das Bauteilbild
+lager part image IRLZ44N images/foto-2.jpg             # ein anderes Bild als Bauteilbild festlegen
 lager part open IRLZ44N
 lager part open IRLZ44N --folder
 ```

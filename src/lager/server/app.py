@@ -28,6 +28,7 @@ from .. import categories as catmod
 from .. import dialogs as dialogmod
 from .. import drafts as draftmod
 from .. import files as filesmod
+from .. import images as imagesmod
 from .. import labels as labelmod
 from .. import llm as llmmod
 from .. import lmstudio
@@ -45,7 +46,7 @@ from ..config import (
 from .schemas import (
     Category, Draft, DraftChoice, DraftDiscardResult, DraftList, DraftRestart, DraftRetry,
     ExistingResult,
-    FileDeleteResult, Health, LocationList,
+    FileDeleteResult, Health, LocationList, PartImage,
     IndexStatus,
     NewCategory, NewDraft, NewPart, Part, PartChanges, PartDeleteResult, RebuildResult,
     SearchResult, TrashList, TrashRestoreResult, UploadResult,
@@ -599,6 +600,28 @@ def api_add_files(request: Request, part: str, files: List[UploadFile] = File(..
         return {"hinzugefuegt": added, "fehler": errors, "teil": searchmod.get_part(conn, part)}
 
 
+@api.put(
+    "/parts/{part}/image",
+    response_model=Part,
+    dependencies=[Depends(require_write)],
+    summary="Ein Bild des Bauteils als Bauteilbild festlegen",
+)
+def api_set_image(request: Request, part: str, body: PartImage) -> dict:
+    """`path` ist der Pfad im Bauteil-Ordner, z. B. `images/foto-2.jpg`. Das Bild heißt danach
+    `images/bild.<Endung>`; ein bisheriges Bauteilbild bekommt einen Namen `foto-<n>`. Die
+    Antwort ist das Bauteil; `image` nennt das Bauteilbild."""
+    part_dir = _part_dir(request, part)
+    if part_dir is None:
+        raise HTTPException(404, f"Teil nicht gefunden: {part}")
+    try:
+        imagesmod.set_main_image(part_dir, body.path)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    _rebuild(request)
+    with open_index(request) as conn:
+        return searchmod.get_part(conn, part_dir.name)
+
+
 @api.delete(
     "/parts/{part}/files/{rel_path:path}",
     response_model=FileDeleteResult,
@@ -951,7 +974,8 @@ def _search_page(
 
 
 def _part_notice(
-    found: dict, hochgeladen: Sequence[str], geloescht: str, frueher: str, wiederhergestellt: str
+    found: dict, hochgeladen: Sequence[str], geloescht: str, frueher: str, wiederhergestellt: str,
+    bild: str = "",
 ) -> Tuple[str, bool]:
     """Erfolgsmeldung der Bauteilseite und ob darunter der Link zum Papierkorb gehört.
 
@@ -971,6 +995,8 @@ def _part_notice(
             notes.append(f"{found['part']} ist aus dem Papierkorb zurück.")
         elif wiederhergestellt in paths:
             notes.append(f"{wiederhergestellt} ist aus dem Papierkorb zurück.")
+    if bild and found["image"] == bild:
+        notes.append("Das Bauteilbild ist festgelegt.")
     if frueher and frueher.lower() in (alias.lower() for alias in found["aliases"]):
         notes.append(f"„{frueher}“ heißt jetzt „{found['part']}“.")
     return " ".join(notes), trash_link
@@ -985,6 +1011,7 @@ def _part_page(
     geloescht: str = "",
     frueher: str = "",
     wiederhergestellt: str = "",
+    bild: str = "",
 ):
     with open_index(request) as conn:
         context = _page_context(request, conn)
@@ -994,10 +1021,17 @@ def _part_page(
         base, _source = label_base_url(request)
         if base:
             qr = labelmod.make_qr(labelmod.part_url(base, found["part"]))
-        notice, trash_link = _part_notice(found, hochgeladen, geloescht, frueher, wiederhergestellt)
+        notice, trash_link = _part_notice(
+            found, hochgeladen, geloescht, frueher, wiederhergestellt, bild
+        )
         context["erfolg"] = notice
         context["erfolg_link"] = TRASH_LINK if trash_link else None
-    context.update({"teil": found, "gesucht": part, "meldung": meldung, "qr": qr})
+    context.update(
+        {
+            "teil": found, "gesucht": part, "meldung": meldung, "qr": qr,
+            "bild_endungen": imagesmod.PICTURE_EXTS,
+        }
+    )
     if status is None:
         status = 200 if found else 404
     return templates.TemplateResponse(request, "part.html", context, status_code=status)
@@ -1097,6 +1131,7 @@ def page_part(
     geloescht: str = "",
     frueher: str = "",
     wiederhergestellt: str = "",
+    bild: str = "",
 ):
     with open_index(request) as conn:
         renamed = None
@@ -1109,7 +1144,7 @@ def page_part(
         )
     return _part_page(
         request, part, hochgeladen=hochgeladen, geloescht=geloescht, frueher=frueher,
-        wiederhergestellt=wiederhergestellt,
+        wiederhergestellt=wiederhergestellt, bild=bild,
     )
 
 
@@ -1341,6 +1376,22 @@ def page_add_files(request: Request, part: str, dateien: FormFiles = File(defaul
     return RedirectResponse(
         f"/p/{quote(part_dir.name)}?" + urlencode([("hochgeladen", name) for name in added]),
         status_code=303,
+    )
+
+
+@pages.post("/p/{part}/bild", dependencies=[Depends(require_write)])
+def page_set_image(request: Request, part: str, datei: str = Form("")):
+    """Legt ein Bild des Bauteils als Bauteilbild fest (es heißt danach images/bild.<Endung>)."""
+    part_dir = _part_dir(request, part)
+    if part_dir is None:
+        return _part_page(request, part)
+    try:
+        new = imagesmod.set_main_image(part_dir, datei)
+    except ValueError as e:
+        return _part_page(request, part, str(e), 400)
+    _rebuild(request)
+    return RedirectResponse(
+        f"/p/{quote(part_dir.name)}?" + urlencode({"bild": new}), status_code=303
     )
 
 
